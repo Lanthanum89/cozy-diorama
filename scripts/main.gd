@@ -1,0 +1,493 @@
+extends Node3D
+## Cozy Diorama: pick a decoration, click the island, make something cute.
+
+const Items = preload("res://scripts/items.gd")
+const Hud = preload("res://scripts/hud.gd")
+
+const GRID := 9
+const HALF := 4
+const ANIMALS := ["cat", "bunny", "duck"]
+
+const TIMES := [
+	{"name": "Day", "top": Color("bfe6ff"), "bottom": Color("ffeaf1"), "sun": Color("fff4e0"),
+		"sun_energy": 0.85, "ambient": Color("dfe4ff"), "ambient_energy": 0.55, "glow": 0.1, "night": false},
+	{"name": "Sunset", "top": Color("b9a2e3"), "bottom": Color("ffc6a8"), "sun": Color("ffb27d"),
+		"sun_energy": 0.85, "ambient": Color("d9c2f0"), "ambient_energy": 0.5, "glow": 0.8, "night": false},
+	{"name": "Night", "top": Color("1d2147"), "bottom": Color("5b5390"), "sun": Color("9db4ff"),
+		"sun_energy": 0.3, "ambient": Color("7f83c9"), "ambient_energy": 0.45, "glow": 2.0, "night": true},
+]
+
+var save_path := "user://diorama.json"
+
+# layer name -> { Vector2i cell -> {"id": String, "rot": int} }
+var placed := {"ground": {}, "object": {}}
+var nodes := {"ground": {}, "object": {}}
+var history: Array = []  # each entry is a list of changes that undo together
+
+var selected := "tree"
+var erasing := false
+var rot := 0
+var time_index := 0
+
+var hud: CanvasLayer
+var camera: Camera3D
+var pivot: Node3D
+var sun: DirectionalLight3D
+var environment: Environment
+var sky: Gradient
+var world: Node3D
+var cursor: MeshInstance3D
+var ghost: Node3D
+var fireflies: Node3D
+var pop: AudioStreamPlayer
+
+var yaw := PI / 4.0
+var zoom := 13.5
+var hover := Vector2i.ZERO
+var hovering := false
+var painting := false
+var right_down := false
+var right_drag := 0.0
+var clock := 0.0
+
+
+func _ready() -> void:
+	_build_sky()
+	_build_camera()
+	_build_island()
+	_build_extras()
+	hud = Hud.new()
+	hud.game = self
+	add_child(hud)
+	if not load_game():
+		_build_starter_scene()
+	set_time(time_index)
+	select(selected)
+
+
+# ---------------------------------------------------------------- scenery
+
+func _build_sky() -> void:
+	var layer := CanvasLayer.new()
+	layer.layer = -1
+	add_child(layer)
+	sky = Gradient.new()
+	var texture := GradientTexture2D.new()
+	texture.gradient = sky
+	texture.fill_to = Vector2(0, 1)
+	var rect := TextureRect.new()
+	rect.texture = texture
+	rect.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	rect.set_anchors_preset(Control.PRESET_FULL_RECT)
+	rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	layer.add_child(rect)
+
+	environment = Environment.new()
+	environment.background_mode = Environment.BG_CANVAS
+	environment.background_canvas_max_layer = -1
+	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	var world_env := WorldEnvironment.new()
+	world_env.environment = environment
+	add_child(world_env)
+
+	sun = DirectionalLight3D.new()
+	sun.rotation_degrees = Vector3(-52, 20, 0)
+	sun.shadow_enabled = true
+	sun.directional_shadow_max_distance = 60.0
+	sun.shadow_blur = 1.0
+	add_child(sun)
+
+
+func _build_camera() -> void:
+	pivot = Node3D.new()
+	add_child(pivot)
+	camera = Camera3D.new()
+	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
+	camera.size = zoom
+	# Looking down at roughly 35 degrees; the small y offset leaves room for the toolbar.
+	camera.position = Vector3(0, 14, 20)
+	camera.rotation = Vector3(-atan2(14.0, 20.0), 0, 0)
+	camera.v_offset = -1.3
+	pivot.add_child(camera)
+	pivot.rotation.y = yaw
+
+
+func _build_island() -> void:
+	var island := Node3D.new()
+	add_child(island)
+	Items.box(island, Vector3(GRID + 0.4, 0.4, GRID + 0.4), Vector3(0, -0.2, 0), Color("a8dc9c"))
+	Items.box(island, Vector3(GRID + 0.2, 0.55, GRID + 0.2), Vector3(0, -0.67, 0), Color("d9a98c"))
+	Items.box(island, Vector3(GRID - 0.6, 0.45, GRID - 0.6), Vector3(0, -1.15, 0), Color("bd8a78"))
+	Items.box(island, Vector3(GRID - 2.6, 0.4, GRID - 2.6), Vector3(0, -1.55, 0), Color("a37468"))
+	for x in GRID:
+		for z in GRID:
+			if (x + z) % 2 == 0:
+				Items.box(island, Vector3(1, 0.01, 1), Vector3(x - HALF, 0.0, z - HALF), Color("b4e3a6"))
+	world = Node3D.new()
+	add_child(world)
+
+
+func _build_extras() -> void:
+	cursor = Items.box(self, Vector3(0.98, 0.02, 0.98), Vector3.ZERO, Color.WHITE)
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	cursor.material_override = m
+	cursor.visible = false
+
+	fireflies = Node3D.new()
+	add_child(fireflies)
+	var glow := StandardMaterial3D.new()
+	glow.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	glow.albedo_color = Color("fff6a8")
+	for i in 22:
+		var fly := Items.ball(fireflies, 0.035, Vector3.ZERO, Color.WHITE)
+		fly.material_override = glow
+		fly.set_meta("home", Vector3(randf_range(-5, 5), randf_range(0.5, 2.2), randf_range(-5, 5)))
+
+	pop = AudioStreamPlayer.new()
+	pop.stream = _make_pop()
+	pop.volume_db = -10.0
+	add_child(pop)
+
+
+## A tiny rising "bloop", generated in code so no sound file is needed.
+func _make_pop() -> AudioStreamWAV:
+	var rate := 22050
+	var count := int(rate * 0.11)
+	var data := PackedByteArray()
+	data.resize(count * 2)
+	var phase := 0.0
+	for i in count:
+		var t := float(i) / count
+		phase += TAU * lerpf(320.0, 760.0, t) / rate
+		data.encode_s16(i * 2, int(sin(phase) * sin(PI * t) * 12000.0))
+	var wav := AudioStreamWAV.new()
+	wav.format = AudioStreamWAV.FORMAT_16_BITS
+	wav.mix_rate = rate
+	wav.data = data
+	return wav
+
+
+func _play_pop(pitch: float) -> void:
+	pop.pitch_scale = pitch * randf_range(0.92, 1.08)
+	pop.play()
+
+
+# ---------------------------------------------------------------- building
+
+func cell_position(cell: Vector2i) -> Vector3:
+	return Vector3(cell.x - HALF, 0, cell.y - HALF)
+
+
+func in_grid(cell: Vector2i) -> bool:
+	return cell.x >= 0 and cell.x < GRID and cell.y >= 0 and cell.y < GRID
+
+
+## Sets (or, with an empty entry, clears) one cell and updates what is on screen.
+func _set_cell(layer: String, cell: Vector2i, entry: Dictionary, animate := true) -> void:
+	if nodes[layer].has(cell):
+		var old: Node3D = nodes[layer][cell]
+		old.queue_free()
+		nodes[layer].erase(cell)
+	placed[layer].erase(cell)
+	if not entry.is_empty():
+		placed[layer][cell] = entry
+		var node := Items.build(entry.id)
+		node.position = cell_position(cell)
+		node.rotation.y = int(entry.rot) * PI / 2.0
+		world.add_child(node)
+		nodes[layer][cell] = node
+		if animate:
+			node.scale = Vector3.ONE * 0.05
+			node.create_tween().tween_property(node, "scale", Vector3.ONE, 0.45) \
+				.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+		_apply_night_lights()
+	_lift_objects(cell)
+
+
+## Objects stand on top of path and pond tiles instead of sinking into them.
+func _lift_objects(cell: Vector2i) -> void:
+	if nodes.object.has(cell):
+		var node: Node3D = nodes.object[cell]
+		node.position.y = 0.035 if placed.ground.has(cell) else 0.0
+
+
+func place(cell: Vector2i) -> void:
+	if not in_grid(cell):
+		return
+	var layer: String = Items.info(selected).layer
+	var entry := {"id": selected, "rot": rot}
+	var before: Dictionary = placed[layer].get(cell, {})
+	if before == entry:
+		return
+	history.append([[layer, cell, before]])
+	_set_cell(layer, cell, entry)
+	_play_pop(1.0)
+	save_game()
+
+
+## Removes the object on a cell, or the ground tile if there is no object.
+func erase(cell: Vector2i) -> void:
+	for layer: String in ["object", "ground"]:
+		if placed[layer].has(cell):
+			history.append([[layer, cell, placed[layer][cell]]])
+			_set_cell(layer, cell, {})
+			_play_pop(0.6)
+			save_game()
+			return
+
+
+func undo() -> void:
+	if history.is_empty():
+		hud.toast("Nothing to undo")
+		return
+	var changes: Array = history.pop_back()
+	for change: Array in changes:
+		_set_cell(change[0], change[1], change[2])
+	_play_pop(0.75)
+	save_game()
+
+
+func clear_all() -> void:
+	var changes: Array = []
+	for layer: String in placed:
+		for cell: Vector2i in placed[layer].keys():
+			changes.append([layer, cell, placed[layer][cell]])
+			_set_cell(layer, cell, {})
+	if changes.is_empty():
+		return
+	history.append(changes)
+	_play_pop(0.5)
+	save_game()
+	hud.toast("Fresh island! Press Undo to bring it back")
+
+
+func _build_starter_scene() -> void:
+	var starter := [
+		["house", 2, 2, 0], ["blossom", 0, 1, 0], ["tree", 4, 0, 0], ["pine", 0, 4, 0],
+		["pine", 1, 0, 0], ["path", 2, 3, 0], ["path", 2, 4, 0], ["path", 3, 4, 0],
+		["path", 4, 4, 0], ["path", 4, 5, 0], ["path", 4, 6, 0], ["path", 4, 7, 0],
+		["path", 4, 8, 0], ["water", 6, 2, 0], ["water", 7, 2, 0], ["water", 6, 3, 0],
+		["water", 7, 3, 0], ["water", 7, 4, 0], ["duck", 7, 3, 3], ["rock", 8, 2, 0],
+		["cat", 3, 3, 0], ["bunny", 6, 6, 3], ["flowers", 7, 6, 0], ["flowers", 1, 3, 1],
+		["mushroom", 1, 6, 0], ["bush", 3, 1, 0], ["bench", 3, 6, 1], ["lamp", 5, 5, 0],
+		["fence", 1, 8, 0], ["fence", 2, 8, 0], ["fence", 6, 8, 0], ["fence", 7, 8, 0],
+		["blossom", 8, 7, 0], ["tree", 0, 7, 0],
+	]
+	for s: Array in starter:
+		_set_cell(Items.info(s[0]).layer, Vector2i(s[1], s[2]), {"id": s[0], "rot": s[3]}, false)
+
+
+# ---------------------------------------------------------------- saving
+
+func save_game() -> void:
+	var list: Array = []
+	for layer: String in placed:
+		for cell: Vector2i in placed[layer]:
+			var entry: Dictionary = placed[layer][cell]
+			list.append({"id": entry.id, "x": cell.x, "y": cell.y, "rot": entry.rot})
+	var file := FileAccess.open(save_path, FileAccess.WRITE)
+	if file:
+		file.store_string(JSON.stringify({"time": time_index, "items": list}))
+
+
+func load_game() -> bool:
+	if not FileAccess.file_exists(save_path):
+		return false
+	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(save_path))
+	if not data is Dictionary or not data.has("items"):
+		return false
+	time_index = clampi(int(data.get("time", 0)), 0, TIMES.size() - 1)
+	for item: Dictionary in data["items"]:
+		var info := Items.info(str(item.get("id", "")))
+		var cell := Vector2i(int(item.get("x", -1)), int(item.get("y", -1)))
+		if not info.is_empty() and in_grid(cell):
+			_set_cell(info.layer, cell, {"id": info.id, "rot": int(item.get("rot", 0))}, false)
+	return true
+
+
+func take_photo() -> void:
+	hud.visible = false
+	cursor.visible = false
+	if ghost:
+		ghost.visible = false
+	set_process(false)
+	await RenderingServer.frame_post_draw
+	await RenderingServer.frame_post_draw
+	var image := get_viewport().get_texture().get_image()
+	hud.visible = true
+	set_process(true)
+
+	var folder := OS.get_system_dir(OS.SYSTEM_DIR_PICTURES)
+	var file_name := "diorama_%s.png" % Time.get_datetime_string_from_system().replace(":", "-")
+	var path := folder.path_join(file_name)
+	if folder.is_empty() or image.save_png(path) != OK:
+		path = ProjectSettings.globalize_path("user://" + file_name)
+		if image.save_png(path) != OK:
+			hud.toast("Couldn't save the photo")
+			return
+	_play_pop(1.5)
+	hud.toast("Snap! Saved to " + path)
+
+
+# ---------------------------------------------------------------- controls
+
+func select(id: String) -> void:
+	selected = id
+	erasing = false
+	_rebuild_ghost()
+	hud.refresh()
+
+
+func toggle_eraser() -> void:
+	erasing = not erasing
+	_rebuild_ghost()
+	hud.refresh()
+
+
+func rotate_item() -> void:
+	rot = (rot + 1) % 4
+	_rebuild_ghost()
+
+
+func turn_view(direction: int) -> void:
+	yaw += direction * PI / 4.0
+
+
+func set_time(index: int) -> void:
+	time_index = index % TIMES.size()
+	var t: Dictionary = TIMES[time_index]
+	sky.set_color(0, t.top)
+	sky.set_color(1, t.bottom)
+	sun.light_color = t.sun
+	sun.light_energy = t.sun_energy
+	environment.ambient_light_color = t.ambient
+	environment.ambient_light_energy = t.ambient_energy
+	Items.glow_material().emission_energy_multiplier = t.glow
+	fireflies.visible = t.night
+	_apply_night_lights()
+	hud.refresh()
+
+
+func next_time() -> void:
+	set_time(time_index + 1)
+	save_game()
+
+
+func _apply_night_lights() -> void:
+	var night: bool = TIMES[time_index].night
+	for light: Node3D in get_tree().get_nodes_in_group("night_light"):
+		light.visible = night
+
+
+func _rebuild_ghost() -> void:
+	if ghost:
+		ghost.queue_free()
+		ghost = null
+	if erasing:
+		return
+	ghost = Items.build(selected)
+	ghost.rotation.y = rot * PI / 2.0
+	ghost.visible = false
+	add_child(ghost)
+	for child in ghost.find_children("*", "", true, false):
+		if child is MeshInstance3D:
+			var m: StandardMaterial3D = child.material_override.duplicate()
+			m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+			m.albedo_color.a = 0.55
+			child.material_override = m
+		elif child is Light3D:
+			child.remove_from_group("night_light")
+			child.visible = false
+
+
+## Which grid cell is under this screen position?
+func cell_at(screen: Vector2) -> Vector2i:
+	var hit: Variant = Plane(Vector3.UP, 0.0).intersects_ray(
+		camera.project_ray_origin(screen), camera.project_ray_normal(screen))
+	if hit == null:
+		return Vector2i(-1, -1)
+	return Vector2i(roundi(hit.x) + HALF, roundi(hit.z) + HALF)
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton:
+		match event.button_index:
+			MOUSE_BUTTON_LEFT:
+				painting = event.pressed
+				if event.pressed:
+					_use_tool(cell_at(event.position))
+			MOUSE_BUTTON_RIGHT:
+				if event.pressed:
+					right_down = true
+					right_drag = 0.0
+				else:
+					# A click removes; a drag only turns the view.
+					if right_down and right_drag < 6.0:
+						erase(cell_at(event.position))
+					right_down = false
+			MOUSE_BUTTON_WHEEL_UP:
+				zoom = maxf(7.0, zoom - 0.8)
+			MOUSE_BUTTON_WHEEL_DOWN:
+				zoom = minf(18.0, zoom + 0.8)
+	elif event is InputEventMouseMotion:
+		if right_down:
+			right_drag += event.relative.length()
+			if right_drag >= 6.0:
+				yaw -= event.relative.x * 0.008
+		elif painting:
+			# Drag to paint paths, ponds and fences, or to erase a trail.
+			var cell := cell_at(event.position)
+			if erasing or Items.info(selected).layer == "ground" or selected == "fence":
+				_use_tool(cell)
+	elif event is InputEventKey and event.pressed and not event.echo:
+		match event.keycode:
+			KEY_R: rotate_item()
+			KEY_Q: turn_view(-1)
+			KEY_E: turn_view(1)
+			KEY_X: toggle_eraser()
+			KEY_T: next_time()
+			KEY_P: take_photo()
+			KEY_Z: undo()
+
+
+func _use_tool(cell: Vector2i) -> void:
+	if not in_grid(cell):
+		return
+	if erasing:
+		erase(cell)
+	else:
+		place(cell)
+
+
+func _process(delta: float) -> void:
+	clock += delta
+	pivot.rotation.y = lerp_angle(pivot.rotation.y, yaw, minf(1.0, delta * 10.0))
+	camera.size = lerpf(camera.size, zoom, minf(1.0, delta * 10.0))
+
+	hover = cell_at(get_viewport().get_mouse_position())
+	hovering = in_grid(hover) and get_viewport().gui_get_hovered_control() == null
+	cursor.visible = hovering
+	if hovering:
+		cursor.position = cell_position(hover) + Vector3(0, 0.05, 0)
+		var m: StandardMaterial3D = cursor.material_override
+		m.albedo_color = Color(1, 0.45, 0.5, 0.65) if erasing else Color(1, 1, 1, 0.5)
+	if ghost:
+		ghost.visible = hovering
+		ghost.position = cell_position(hover) + Vector3(0, 0.1 + sin(clock * 4.0) * 0.04, 0)
+
+	# Animals breathe and hop now and then.
+	for cell: Vector2i in placed.object:
+		if placed.object[cell].id in ANIMALS:
+			var animal: Node3D = nodes.object[cell]
+			var hop := maxf(0.0, sin(clock * 2.2 + cell.x * 1.7 + cell.y * 2.9) - 0.85)
+			var base := 0.035 if placed.ground.has(cell) else 0.0
+			animal.position.y = base + hop * 0.9
+
+	if fireflies.visible:
+		var i := 0
+		for fly: Node3D in fireflies.get_children():
+			var home: Vector3 = fly.get_meta("home")
+			fly.position = home + Vector3(sin(clock * 0.7 + i), sin(clock * 1.3 + i * 2.0) * 0.4, cos(clock * 0.6 + i)) * 0.5
+			i += 1
