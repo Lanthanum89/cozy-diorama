@@ -8,6 +8,16 @@ Made with Godot 4.7. All the art and the sound are generated in code.
 
 Open Godot, choose **Import**, pick `project.godot` in this folder, then press **F5**.
 
+## Android tablet
+
+Tap to place, drag to paint, pinch to zoom. Use the Eraser and Turn buttons in place of right-click and Q / E.
+
+To rebuild the APK (needs Godot's Android export templates, Java 17 and the Android SDK):
+
+```bash
+flatpak run org.godotengine.Godot --headless --path . --export-debug Android build/cozy-diorama.apk
+```
+
 ## Controls
 
 | Action | Mouse / key |

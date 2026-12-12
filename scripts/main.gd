@@ -49,6 +49,9 @@ var painting := false
 var right_down := false
 var right_drag := 0.0
 var clock := 0.0
+var touch := false  # true once a finger has been used
+var fingers := {}  # finger index -> screen position
+var tap_cell := Vector2i(-1, -1)  # a tap waiting for the finger to lift
 
 
 func _ready() -> void:
@@ -411,12 +414,45 @@ func cell_at(screen: Vector2) -> Vector2i:
 	return Vector2i(roundi(hit.x) + HALF, roundi(hit.z) + HALF)
 
 
+## Tracks fingers so two of them can pinch to zoom.
+func _input(event: InputEvent) -> void:
+	if event is InputEventScreenTouch:
+		touch = true
+		if event.pressed:
+			fingers[event.index] = event.position
+			if fingers.size() > 1:
+				painting = false
+				tap_cell = Vector2i(-1, -1)
+		else:
+			fingers.erase(event.index)
+	elif event is InputEventScreenDrag and fingers.has(event.index):
+		var before := _finger_gap()
+		fingers[event.index] = event.position
+		var after := _finger_gap()
+		if before > 1.0 and after > 1.0:
+			zoom = clampf(zoom * before / after, 7.0, 18.0)
+
+
+func _finger_gap() -> float:
+	if fingers.size() != 2:
+		return 0.0
+	var points: Array = fingers.values()
+	return (points[0] as Vector2).distance_to(points[1])
+
+
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton:
 		match event.button_index:
 			MOUSE_BUTTON_LEFT:
 				painting = event.pressed
-				if event.pressed:
+				if event.device == InputEvent.DEVICE_ID_EMULATION:
+					# A finger places on lift, so a pinch never drops an item.
+					if event.pressed:
+						tap_cell = cell_at(event.position)
+					else:
+						_use_tool(tap_cell)
+						tap_cell = Vector2i(-1, -1)
+				elif event.pressed:
 					_use_tool(cell_at(event.position))
 			MOUSE_BUTTON_RIGHT:
 				if event.pressed:
@@ -440,7 +476,11 @@ func _unhandled_input(event: InputEvent) -> void:
 			# Drag to paint paths, ponds and fences, or to erase a trail.
 			var cell := cell_at(event.position)
 			if erasing or Items.info(selected).layer == "ground" or selected == "fence":
-				_use_tool(cell)
+				if in_grid(tap_cell) and cell != tap_cell:
+					_use_tool(tap_cell)
+					tap_cell = Vector2i(-1, -1)
+				if not in_grid(tap_cell):
+					_use_tool(cell)
 	elif event is InputEventKey and event.pressed and not event.echo:
 		match event.keycode:
 			KEY_R: rotate_item()
@@ -468,6 +508,9 @@ func _process(delta: float) -> void:
 
 	hover = cell_at(get_viewport().get_mouse_position())
 	hovering = in_grid(hover) and get_viewport().gui_get_hovered_control() == null
+	# With no mouse pointer, only preview while a finger is down.
+	if touch and not painting:
+		hovering = false
 	cursor.visible = hovering
 	if hovering:
 		cursor.position = cell_position(hover) + Vector3(0, 0.05, 0)
