@@ -3,18 +3,20 @@ extends Node3D
 
 const Items = preload("res://scripts/items.gd")
 const Hud = preload("res://scripts/hud.gd")
+const Sparkles = preload("res://scripts/sparkles.gd")
+const Pixelate = preload("res://shaders/pixelate.gdshader")
 
 const GRID := 9
 const HALF := 4
-const ANIMALS := ["cat", "bunny", "duck"]
+const ANIMALS := ["cat", "bunny", "duck", "girl"]
 
 const TIMES := [
-	{"name": "Day", "top": Color("bfe6ff"), "bottom": Color("ffeaf1"), "sun": Color("fff4e0"),
-		"sun_energy": 0.85, "ambient": Color("dfe4ff"), "ambient_energy": 0.55, "glow": 0.1, "night": false},
-	{"name": "Sunset", "top": Color("b9a2e3"), "bottom": Color("ffc6a8"), "sun": Color("ffb27d"),
-		"sun_energy": 0.85, "ambient": Color("d9c2f0"), "ambient_energy": 0.5, "glow": 0.8, "night": false},
-	{"name": "Night", "top": Color("1d2147"), "bottom": Color("5b5390"), "sun": Color("9db4ff"),
-		"sun_energy": 0.3, "ambient": Color("7f83c9"), "ambient_energy": 0.45, "glow": 2.0, "night": true},
+	{"name": "Day", "top": Color("c9b3ff"), "bottom": Color("ffd1ea"), "sun": Color("fff0f4"),
+		"sun_energy": 0.8, "ambient": Color("f0dcff"), "ambient_energy": 0.6, "glow": 0.3, "night": false},
+	{"name": "Sunset", "top": Color("7d5fc4"), "bottom": Color("ff9ec4"), "sun": Color("ffa0b4"),
+		"sun_energy": 0.85, "ambient": Color("d7b4f5"), "ambient_energy": 0.55, "glow": 0.9, "night": false},
+	{"name": "Night", "top": Color("140f38"), "bottom": Color("5a2f7e"), "sun": Color("b8a0ff"),
+		"sun_energy": 0.35, "ambient": Color("9a7ad6"), "ambient_energy": 0.5, "glow": 2.0, "night": true},
 ]
 
 var save_path := "user://diorama.json"
@@ -59,6 +61,7 @@ func _ready() -> void:
 	_build_camera()
 	_build_island()
 	_build_extras()
+	_build_pixel_filter()
 	hud = Hud.new()
 	hud.game = self
 	add_child(hud)
@@ -84,6 +87,9 @@ func _build_sky() -> void:
 	rect.set_anchors_preset(Control.PRESET_FULL_RECT)
 	rect.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	layer.add_child(rect)
+	var sparkles := Sparkles.new()
+	sparkles.set_anchors_preset(Control.PRESET_FULL_RECT)
+	layer.add_child(sparkles)
 
 	environment = Environment.new()
 	environment.background_mode = Environment.BG_CANVAS
@@ -99,6 +105,24 @@ func _build_sky() -> void:
 	sun.directional_shadow_max_distance = 60.0
 	sun.shadow_blur = 1.0
 	add_child(sun)
+
+
+## Drawn over the 3D view but under the menus.
+func _build_pixel_filter() -> void:
+	var layer := CanvasLayer.new()
+	add_child(layer)
+	var screen := ColorRect.new()
+	screen.set_anchors_preset(Control.PRESET_FULL_RECT)
+	screen.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	var material := ShaderMaterial.new()
+	material.shader = Pixelate
+	screen.material = material
+	layer.add_child(screen)
+	# Keep the art pixels the same apparent size on a laptop and a tablet.
+	var resize := func() -> void:
+		material.set_shader_parameter("block", maxf(2.0, roundf(get_window().size.y / 450.0)))
+	get_window().size_changed.connect(resize)
+	resize.call()
 
 
 func _build_camera() -> void:
@@ -118,14 +142,14 @@ func _build_camera() -> void:
 func _build_island() -> void:
 	var island := Node3D.new()
 	add_child(island)
-	Items.box(island, Vector3(GRID + 0.4, 0.4, GRID + 0.4), Vector3(0, -0.2, 0), Color("a8dc9c"))
-	Items.box(island, Vector3(GRID + 0.2, 0.55, GRID + 0.2), Vector3(0, -0.67, 0), Color("d9a98c"))
-	Items.box(island, Vector3(GRID - 0.6, 0.45, GRID - 0.6), Vector3(0, -1.15, 0), Color("bd8a78"))
-	Items.box(island, Vector3(GRID - 2.6, 0.4, GRID - 2.6), Vector3(0, -1.55, 0), Color("a37468"))
+	Items.box(island, Vector3(GRID + 0.4, 0.4, GRID + 0.4), Vector3(0, -0.2, 0), Color("d9b3f0"))
+	Items.box(island, Vector3(GRID + 0.2, 0.55, GRID + 0.2), Vector3(0, -0.67, 0), Color("9b72c9"))
+	Items.box(island, Vector3(GRID - 0.6, 0.45, GRID - 0.6), Vector3(0, -1.15, 0), Color("7d57ad"))
+	Items.box(island, Vector3(GRID - 2.6, 0.4, GRID - 2.6), Vector3(0, -1.55, 0), Color("614091"))
 	for x in GRID:
 		for z in GRID:
 			if (x + z) % 2 == 0:
-				Items.box(island, Vector3(1, 0.01, 1), Vector3(x - HALF, 0.0, z - HALF), Color("b4e3a6"))
+				Items.box(island, Vector3(1, 0.01, 1), Vector3(x - HALF, 0.0, z - HALF), Color("e6c5f6"))
 	world = Node3D.new()
 	add_child(world)
 
@@ -276,7 +300,8 @@ func _build_starter_scene() -> void:
 		["cat", 3, 3, 0], ["bunny", 6, 6, 3], ["flowers", 7, 6, 0], ["flowers", 1, 3, 1],
 		["mushroom", 1, 6, 0], ["bush", 3, 1, 0], ["bench", 3, 6, 1], ["lamp", 5, 5, 0],
 		["fence", 1, 8, 0], ["fence", 2, 8, 0], ["fence", 6, 8, 0], ["fence", 7, 8, 0],
-		["blossom", 8, 7, 0], ["tree", 0, 7, 0],
+		["blossom", 8, 7, 0], ["tree", 0, 7, 0], ["girl", 2, 5, 0], ["computer", 1, 5, 0],
+		["arcade", 6, 0, 0], ["boba", 5, 6, 0],
 	]
 	for s: Array in starter:
 		_set_cell(Items.info(s[0]).layer, Vector2i(s[1], s[2]), {"id": s[0], "rot": s[3]}, false)

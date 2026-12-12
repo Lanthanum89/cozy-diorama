@@ -18,25 +18,30 @@ const LIST := [
 	{"id": "cat", "name": "Kitty", "layer": "object"},
 	{"id": "bunny", "name": "Bunny", "layer": "object"},
 	{"id": "duck", "name": "Ducky", "layer": "object"},
+	{"id": "girl", "name": "Gamer", "layer": "object"},
+	{"id": "computer", "name": "PC", "layer": "object"},
+	{"id": "arcade", "name": "Arcade", "layer": "object"},
+	{"id": "boba", "name": "Boba", "layer": "object"},
 	{"id": "path", "name": "Path", "layer": "ground"},
 	{"id": "water", "name": "Pond", "layer": "ground"},
 ]
 
-const LEAF := Color("8fd19e")
-const LEAF_DARK := Color("6bb58a")
-const PINK := Color("ffb7ce")
-const PINK_DARK := Color("f58fb0")
-const CREAM := Color("fff3dc")
-const WOOD := Color("c69274")
-const WOOD_DARK := Color("9c6b57")
+const LEAF := Color("9be3d0")
+const LEAF_DARK := Color("6cc4c0")
+const PINK := Color("ffa6d5")
+const PINK_DARK := Color("f56cb4")
+const CREAM := Color("fff0f7")
+const WOOD := Color("d99ab8")
+const WOOD_DARK := Color("a8679a")
 const RED := Color("ff8a8a")
 const YELLOW := Color("ffe083")
-const LILAC := Color("c9b6f2")
-const STONE := Color("c3c5d4")
-const WATER := Color("92d6ee")
-const INK := Color("4a3b47")
+const LILAC := Color("bfa2ff")
+const STONE := Color("c4bbe6")
+const WATER := Color("8fd8ff")
+const INK := Color("3d2352")
 const WHITE := Color("fffdf8")
 const ORANGE := Color("ffb468")
+const SKIN := Color("ffdfcc")
 
 static var _materials := {}
 static var _glow: StandardMaterial3D
@@ -107,7 +112,9 @@ static func tube(parent: Node3D, top: float, bottom: float, height: float, pos: 
 
 static func _eyes(parent: Node3D, y: float, z: float, spread: float) -> void:
 	for side: float in [-1.0, 1.0]:
-		ball(parent, 0.028, Vector3(side * spread, y, z), INK)
+		# Tall anime eyes with a little white shine.
+		ball(parent, 0.034, Vector3(side * spread, y, z), INK, Vector3(1, 1.35, 1))
+		ball(parent, 0.012, Vector3(side * spread + 0.012, y + 0.018, z + 0.032), WHITE)
 		ball(parent, 0.03, Vector3(side * (spread + 0.055), y - 0.05, z - 0.015), PINK_DARK, Vector3(1, 0.6, 0.5))
 
 
@@ -230,10 +237,63 @@ static func build(id: String) -> Node3D:
 				ball(n, 0.025, Vector3(side * 0.065, 0.45, 0.23), INK)
 				ball(n, 0.1, Vector3(side * 0.18, 0.2, -0.06), YELLOW.darkened(0.08), Vector3(0.4, 0.7, 1.2))
 			tube(n, 0.0, 0.08, 0.15, Vector3(0, 0.25, -0.27), YELLOW, 8).rotation.x = -0.9
+		"girl":
+			for side: float in [-1.0, 1.0]:
+				tube(n, 0.04, 0.04, 0.2, Vector3(side * 0.07, 0.1, 0), SKIN, 8)
+				ball(n, 0.055, Vector3(side * 0.07, 0.03, 0.03), PINK_DARK, Vector3(1, 0.6, 1.4))
+				ball(n, 0.04, Vector3(side * 0.17, 0.34, 0.02), SKIN)
+				ball(n, 0.1, Vector3(side * 0.31, 0.5, -0.04), LILAC, Vector3(0.8, 2.0, 0.8)).rotation.z = side * 0.25
+				ball(n, 0.05, Vector3(side * 0.25, 0.7, -0.02), PINK_DARK)
+				ball(n, 0.075, Vector3(side * 0.245, 0.62, 0.03), PINK, Vector3(0.6, 1.2, 1.2))
+			tube(n, 0.08, 0.19, 0.24, Vector3(0, 0.31, 0), PINK)
+			ball(n, 0.035, Vector3(0, 0.4, 0.11), WHITE)
+			ball(n, 0.23, Vector3(0, 0.62, 0), SKIN)
+			ball(n, 0.25, Vector3(0, 0.66, -0.05), LILAC)
+			for x: float in [-0.13, 0.0, 0.13]:
+				ball(n, 0.09, Vector3(x, 0.79, 0.13), LILAC, Vector3(1, 0.7, 0.9))
+			box(n, Vector3(0.42, 0.04, 0.05), Vector3(0, 0.915, -0.02), PINK_DARK)
+			for side: float in [-1.0, 1.0]:
+				box(n, Vector3(0.04, 0.24, 0.05), Vector3(side * 0.225, 0.8, -0.01), PINK_DARK).rotation.z = side * 0.3
+			_eyes(n, 0.62, 0.21, 0.08)
+			box(n, Vector3(0.04, 0.015, 0.01), Vector3(0, 0.535, 0.215), PINK_DARK)
+			for part: Node3D in n.get_children():
+				part.position *= 1.25
+				part.scale *= 1.25
+		"computer":
+			box(n, Vector3(0.8, 0.06, 0.45), Vector3(0, 0.36, 0), PINK)
+			for x: float in [-0.35, 0.35]:
+				box(n, Vector3(0.05, 0.34, 0.38), Vector3(x, 0.17, 0), WHITE)
+			box(n, Vector3(0.46, 0.36, 0.22), Vector3(0, 0.6, -0.08), CREAM)
+			box(n, Vector3(0.36, 0.26, 0.02), Vector3(0, 0.61, 0.035), INK)
+			box(n, Vector3(0.32, 0.22, 0.02), Vector3(0, 0.61, 0.042), WHITE).material_override = glow_material()
+			box(n, Vector3(0.36, 0.03, 0.13), Vector3(-0.04, 0.405, 0.13), LILAC)
+			ball(n, 0.035, Vector3(0.25, 0.41, 0.14), PINK_DARK, Vector3(1, 0.7, 1.3))
+			ball(n, 0.06, Vector3(0.31, 0.45, -0.08), YELLOW)
+		"arcade":
+			box(n, Vector3(0.52, 0.66, 0.44), Vector3(0, 0.33, 0), LILAC)
+			box(n, Vector3(0.52, 0.42, 0.34), Vector3(0, 0.87, -0.05), LILAC)
+			box(n, Vector3(0.4, 0.3, 0.02), Vector3(0, 0.86, 0.125), INK)
+			box(n, Vector3(0.34, 0.24, 0.02), Vector3(0, 0.86, 0.132), WHITE).material_override = glow_material()
+			box(n, Vector3(0.56, 0.15, 0.42), Vector3(0, 1.16, -0.02), PINK_DARK)
+			box(n, Vector3(0.52, 0.06, 0.2), Vector3(0, 0.66, 0.22), PINK)
+			tube(n, 0.012, 0.012, 0.09, Vector3(-0.12, 0.73, 0.24), INK, 6)
+			ball(n, 0.04, Vector3(-0.12, 0.79, 0.24), RED)
+			for x: float in [0.06, 0.16]:
+				ball(n, 0.03, Vector3(x, 0.7, 0.26), YELLOW)
+			for x: float in [-0.27, 0.27]:
+				box(n, Vector3(0.02, 0.5, 0.1), Vector3(x, 0.45, 0), PINK)
+		"boba":
+			tube(n, 0.27, 0.2, 0.55, Vector3(0, 0.28, 0), Color("f0c3a8"))
+			tube(n, 0.285, 0.285, 0.06, Vector3(0, 0.58, 0), PINK)
+			ball(n, 0.24, Vector3(0, 0.59, 0), WHITE, Vector3(1, 0.45, 1))
+			tube(n, 0.035, 0.035, 0.42, Vector3(0.08, 0.83, 0), PINK_DARK, 8).rotation.z = -0.25
+			for x: float in [-0.13, -0.02, 0.09, 0.16]:
+				ball(n, 0.042, Vector3(x, 0.09 + absf(x) * 0.3, 0.215), INK)
+			_eyes(n, 0.34, 0.245, 0.08)
 		"path":
-			box(n, Vector3(1.0, 0.03, 1.0), Vector3(0, 0.015, 0), Color("f2ddb4"))
+			box(n, Vector3(1.0, 0.03, 1.0), Vector3(0, 0.015, 0), Color("fff1c9"))
 			for p: Vector3 in [Vector3(-0.22, 0.03, -0.2), Vector3(0.2, 0.03, -0.05), Vector3(-0.08, 0.03, 0.24), Vector3(0.28, 0.03, 0.3)]:
-				tube(n, 0.13, 0.15, 0.03, p, Color("e2c598"), 9)
+				tube(n, 0.13, 0.15, 0.03, p, Color("ffbcd9"), 9)
 		"water":
 			box(n, Vector3(1.0, 0.04, 1.0), Vector3(0, 0.02, 0), WATER)
 			box(n, Vector3(0.24, 0.01, 0.04), Vector3(-0.18, 0.045, -0.2), WHITE)

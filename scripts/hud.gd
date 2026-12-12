@@ -3,9 +3,11 @@ extends CanvasLayer
 
 const Items = preload("res://scripts/items.gd")
 
-const PANEL := Color("fff7f0")
-const ACCENT := Color("ffc4d6")
-const TEXT := Color("6b4a63")
+const PANEL := Color("fff0fa")
+const ACCENT := Color("ff9fd2")
+const TEXT := Color("4b2a66")
+const EDGE := Color("7a4a9e")
+const PIXEL_FONT = preload("res://fonts/pixel.fnt")
 
 var game: Node3D
 
@@ -22,40 +24,46 @@ func _ready() -> void:
 	root.set_anchors_preset(Control.PRESET_FULL_RECT)
 	root.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	root.theme = _make_theme()
+	root.texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
+	layer = 2
 	add_child(root)
 	_build_toolbar(root)
 	_build_shelf(root)
 	_build_message(root)
 
 
-func _style(color: Color, radius := 16, border := Color.TRANSPARENT) -> StyleBoxFlat:
+## Square corners, a chunky border and a hard shadow, like an old desktop.
+func _style(color: Color, border := EDGE, shadow := 3) -> StyleBoxFlat:
 	var s := StyleBoxFlat.new()
 	s.bg_color = color
-	s.set_corner_radius_all(radius)
+	s.anti_aliasing = false
 	s.set_content_margin_all(8)
-	s.content_margin_left = 14
-	s.content_margin_right = 14
-	if border.a > 0:
-		s.border_color = border
-		s.set_border_width_all(3)
+	s.content_margin_left = 10
+	s.content_margin_right = 10
+	s.border_color = border
+	s.set_border_width_all(3)
+	s.shadow_color = Color(EDGE, 0.55)
+	s.shadow_size = 1 if shadow > 0 else 0
+	s.shadow_offset = Vector2(shadow, shadow)
 	return s
 
 
 func _make_theme() -> Theme:
 	var theme := Theme.new()
+	var font: Font = PIXEL_FONT
+	theme.default_font = font
 	theme.default_font_size = 16
 	theme.set_stylebox("normal", "Button", _style(Color.WHITE))
-	theme.set_stylebox("hover", "Button", _style(Color("ffe6ee")))
-	theme.set_stylebox("pressed", "Button", _style(ACCENT, 16, Color("f58fb0")))
-	theme.set_stylebox("hover_pressed", "Button", _style(ACCENT, 16, Color("f58fb0")))
+	theme.set_stylebox("hover", "Button", _style(Color("ffe0f2")))
+	theme.set_stylebox("pressed", "Button", _style(ACCENT, TEXT, 0))
+	theme.set_stylebox("hover_pressed", "Button", _style(ACCENT, TEXT, 0))
 	theme.set_stylebox("focus", "Button", StyleBoxEmpty.new())
 	for state: String in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color", "font_focus_color"]:
 		theme.set_color(state, "Button", TEXT)
 	theme.set_color("font_color", "Label", TEXT)
-	var panel := _style(Color(PANEL, 0.92), 24)
-	panel.shadow_color = Color(0.3, 0.2, 0.35, 0.15)
-	panel.shadow_size = 10
-	theme.set_stylebox("panel", "PanelContainer", panel)
+	theme.set_stylebox("panel", "PanelContainer", _style(Color(PANEL, 0.95), EDGE, 6))
+	theme.set_stylebox("panel", "TooltipPanel", _style(PANEL))
+	theme.set_color("font_color", "TooltipLabel", TEXT)
 	return theme
 
 
@@ -77,9 +85,13 @@ func _build_toolbar(root: Control) -> void:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8)
 	panel.add_child(row)
+	var title := Label.new()
+	title.text = "\u2665 cozy.exe \u2665"
+	title.add_theme_color_override("font_color", Color("e0458f"))
+	row.add_child(title)
 	_button(row, "< Turn", func() -> void: game.turn_view(-1), "Turn the view (Q)")
 	_button(row, "Turn >", func() -> void: game.turn_view(1), "Turn the view (E)")
-	_button(row, "Rotate item", func() -> void: game.rotate_item(), "Rotate before placing (R)")
+	_button(row, "Rotate", func() -> void: game.rotate_item(), "Rotate before placing (R)")
 	eraser_button = _button(row, "Eraser", func() -> void: game.toggle_eraser(), "Remove things (X, or right-click)")
 	eraser_button.toggle_mode = true
 	_button(row, "Undo", func() -> void: game.undo(), "Undo (Z)")
@@ -93,7 +105,7 @@ func _build_shelf(root: Control) -> void:
 	var panel := PanelContainer.new()
 	root.add_child(panel)
 	var grid := GridContainer.new()
-	grid.columns = 8
+	grid.columns = 10
 	grid.add_theme_constant_override("h_separation", 8)
 	grid.add_theme_constant_override("v_separation", 8)
 	panel.add_child(grid)
@@ -105,8 +117,7 @@ func _build_shelf(root: Control) -> void:
 		b.expand_icon = true
 		b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		b.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
-		b.custom_minimum_size = Vector2(96, 88)
-		b.add_theme_font_size_override("font_size", 14)
+		b.custom_minimum_size = Vector2(100, 92)
 		item_buttons[id] = b
 	panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM, Control.PRESET_MODE_MINSIZE, 14)
 	panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
@@ -116,10 +127,9 @@ func _build_shelf(root: Control) -> void:
 ## Renders a small 3D picture of an item for its button.
 func _thumbnail(id: String) -> Texture2D:
 	var view := SubViewport.new()
-	view.size = Vector2i(128, 128)
+	view.size = Vector2i(66, 66)  # small on purpose: pixel icons
 	view.own_world_3d = true
 	view.transparent_bg = true
-	view.msaa_3d = Viewport.MSAA_4X
 	view.render_target_update_mode = SubViewport.UPDATE_ONCE
 	add_child(view)
 
@@ -130,8 +140,8 @@ func _thumbnail(id: String) -> Texture2D:
 		light.remove_from_group("night_light")
 
 	var flat: bool = Items.info(id).layer == "ground"
-	var tall := id in ["tree", "blossom", "pine", "lamp", "house"]
-	var target := Vector3(0, 0.62 if tall else (0.0 if flat else 0.32), 0)
+	var tall := id in ["tree", "blossom", "pine", "lamp", "house", "arcade"]
+	var target := Vector3(0, 0.62 if tall else (0.0 if flat else (0.47 if id in ["girl", "computer", "boba"] else 0.32)), 0)
 	var camera := Camera3D.new()
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
 	camera.size = 1.55 if tall or flat else 1.05
@@ -144,7 +154,7 @@ func _thumbnail(id: String) -> Texture2D:
 	view.add_child(light)
 	var env := Environment.new()
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
-	env.ambient_light_color = Color("dfe4ff")
+	env.ambient_light_color = Color("f0dcff")
 	env.ambient_light_energy = 0.55
 	var world_env := WorldEnvironment.new()
 	world_env.environment = env

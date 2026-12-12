@@ -1,6 +1,6 @@
 # Cozy Diorama
 
-A tiny, relaxing diorama maker. No goals, no timers: decorate your floating island.
+A tiny, relaxing pixel-art diorama maker with an anime geek-girl look. No goals, no timers: decorate your floating island.
 
 Made with Godot 4.7. All the art and the sound are generated in code.
 
@@ -47,10 +47,13 @@ In `scripts/items.gd`:
 	_eyes(n, 0.58, 0.16, 0.06)
 ```
 
-It shows up on the shelf with its own picture. The shelf fits 8 items per row.
+It shows up on the shelf with its own picture. The shelf fits 10 items per row.
 
 ## Files
 
 - `scripts/items.gd`: what each decoration looks like
 - `scripts/main.gd`: the island, placing, saving, camera, time of day
 - `scripts/hud.gd`: buttons and menus
+- `scripts/sparkles.gd`: stars and hearts in the sky
+- `shaders/pixelate.gdshader`: the pixel-art look (change `block` and `ink`)
+- `tools/make_font.py`: draws the pixel font in `fonts/`
