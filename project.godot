@@ -12,6 +12,7 @@ config_version=5
 
 config/name="Cozy Diorama"
 run/main_scene="res://main.tscn"
+config/icon="res://icons/icon.png"
 config/features=PackedStringArray("4.7")
 
 [display]
@@ -25,5 +26,5 @@ window/handheld/orientation=4
 [rendering]
 
 lights_and_shadows/directional_shadow/soft_shadow_filter_quality=3
-anti_aliasing/quality/msaa_3d=2
+anti_aliasing/quality/msaa_3d=3
 textures/vram_compression/import_etc2_astc=true

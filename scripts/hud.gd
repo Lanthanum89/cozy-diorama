@@ -2,6 +2,7 @@ extends CanvasLayer
 ## The toolbar on top, the decoration shelf at the bottom, and little messages.
 
 const Items = preload("res://scripts/items.gd")
+const DrawPanel = preload("res://scripts/draw_panel.gd")
 
 const PANEL := Color("fff0fa")
 const ACCENT := Color("ff9fd2")
@@ -17,6 +18,12 @@ var eraser_button: Button
 var message: Label
 var message_box: PanelContainer
 var message_tween: Tween
+var draw_panel: ColorRect
+var shelf: PanelContainer
+var grid: GridContainer
+var art_grid: GridContainer
+var art_button: Button
+var help: PanelContainer
 
 
 func _ready() -> void:
@@ -30,6 +37,46 @@ func _ready() -> void:
 	_build_toolbar(root)
 	_build_shelf(root)
 	_build_message(root)
+	_build_help(root)
+	draw_panel = DrawPanel.new()
+	root.add_child(draw_panel)
+	draw_panel.saved.connect(game.save_drawing)
+	draw_panel.deleted.connect(game.delete_drawing)
+
+
+func _build_help(root: Control) -> void:
+	help = PanelContainer.new()
+	help.visible = false
+	root.add_child(help)
+	var label := Label.new()
+	label.text = "\n".join([
+		"Arrows   move the cursor",
+		"Space    place (hold to paint)",
+		"Delete   remove",
+		", .      previous / next item",
+		"+ -      zoom",
+		"Q E      turn view",
+		"0        reset view",
+		"R        rotate item",
+		"X        eraser",
+		"Z        undo",
+		"T        time of day",
+		"D        draw",
+		"M        my art",
+		"P        photo",
+		"H        close this list",
+	])
+	help.add_child(label)
+	help.set_anchors_and_offsets_preset(Control.PRESET_CENTER_LEFT, Control.PRESET_MODE_MINSIZE, 14)
+	help.grow_vertical = Control.GROW_DIRECTION_BOTH
+
+
+func toggle_help() -> void:
+	help.visible = not help.visible
+
+
+func drawing() -> bool:
+	return draw_panel != null and draw_panel.visible
 
 
 ## Square corners, a chunky border and a hard shadow, like an old desktop.
@@ -99,52 +146,108 @@ func _build_toolbar(root: Control) -> void:
 	time_button.custom_minimum_size.x = 90
 	_button(row, "Photo", func() -> void: game.take_photo(), "Save a picture (P)")
 	_button(row, "Clear", func() -> void: game.clear_all(), "Empty the island (you can undo)")
+	_button(row, "Draw", func() -> void: game.open_drawing(), "Draw your own item, or edit the selected one")
+	art_button = _button(row, "My art", func() -> void: show_drawings(art_button.button_pressed), "Show your drawings")
+	art_button.toggle_mode = true
+	_button(row, "Keys", toggle_help, "Keyboard controls (H)")
 
 
 func _build_shelf(root: Control) -> void:
-	var panel := PanelContainer.new()
-	root.add_child(panel)
-	var grid := GridContainer.new()
-	grid.columns = 10
-	grid.add_theme_constant_override("h_separation", 8)
-	grid.add_theme_constant_override("v_separation", 8)
-	panel.add_child(grid)
+	shelf = PanelContainer.new()
+	root.add_child(shelf)
+	var pages := VBoxContainer.new()
+	shelf.add_child(pages)
+	grid = _page(pages)
+	art_grid = _page(pages)
 	for item: Dictionary in Items.LIST:
-		var id: String = item.id
-		var b := _button(grid, item.name, func() -> void: game.select(id), item.name)
-		b.toggle_mode = true
-		b.icon = _thumbnail(id)
-		b.expand_icon = true
-		b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		b.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
-		b.custom_minimum_size = Vector2(100, 92)
-		item_buttons[id] = b
-	panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM, Control.PRESET_MODE_MINSIZE, 14)
-	panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
+		_item_button(grid, item)
+	show_drawings(false)
+
+
+func _page(parent: Control) -> GridContainer:
+	var page := GridContainer.new()
+	page.columns = 10
+	page.add_theme_constant_override("h_separation", 8)
+	page.add_theme_constant_override("v_separation", 8)
+	parent.add_child(page)
+	return page
+
+
+func _item_button(parent: Control, item: Dictionary) -> void:
+	var id: String = item.id
+	var b := _button(parent, item.name, func() -> void: game.select(id), item.name)
+	b.toggle_mode = true
+	b.icon = _blank_icon()  # holds the space above the name
+	var picture := TextureRect.new()
+	picture.texture = _thumbnail(b, id)
+	picture.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	picture.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	picture.texture_filter = CanvasItem.TEXTURE_FILTER_LINEAR
+	picture.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	b.add_child(picture)
+	picture.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	picture.offset_top = 8
+	picture.offset_bottom = -28
+	b.expand_icon = true
+	b.icon_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	b.vertical_icon_alignment = VERTICAL_ALIGNMENT_TOP
+	b.custom_minimum_size = Vector2(100, 92)
+	item_buttons[id] = b
+
+
+## Swaps the shelf between the built-in items and your drawings.
+func show_drawings(show: bool) -> void:
+	for child in art_grid.get_children():
+		for id: String in item_buttons.keys():
+			if item_buttons[id] == child:
+				item_buttons.erase(id)
+		art_grid.remove_child(child)
+		child.queue_free()
+	if show:
+		for item: Dictionary in Items.custom:
+			_item_button(art_grid, item)
+		if Items.custom.is_empty():
+			var hint := Label.new()
+			hint.text = "No drawings yet. Press Draw to make one!"
+			art_grid.add_child(hint)
+	art_grid.columns = maxi(1, mini(10, Items.custom.size()))
+	grid.visible = not show
+	art_grid.visible = show
+	art_button.set_pressed_no_signal(show)
+	shelf.reset_size()
+	shelf.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM, Control.PRESET_MODE_MINSIZE, 14)
+	shelf.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	shelf.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	refresh()
+
+
+func _blank_icon() -> Texture2D:
+	return ImageTexture.create_from_image(Image.create_empty(128, 128, false, Image.FORMAT_RGBA8))
 
 
 ## Renders a small 3D picture of an item for its button.
-func _thumbnail(id: String) -> Texture2D:
+func _thumbnail(owner_button: Button, id: String) -> Texture2D:
 	var view := SubViewport.new()
-	view.size = Vector2i(66, 66)  # small on purpose: pixel icons
+	view.size = Vector2i(128, 128)
+	view.msaa_3d = Viewport.MSAA_4X
 	view.own_world_3d = true
 	view.transparent_bg = true
 	view.render_target_update_mode = SubViewport.UPDATE_ONCE
-	add_child(view)
+	owner_button.add_child(view)
 
 	var model := Items.build(id)
-	model.rotation.y = 0.5
+	model.rotation.y = 0.0 if id.begins_with("custom_") else 0.5
 	view.add_child(model)
 	for light in model.find_children("*", "OmniLight3D", true, false):
 		light.remove_from_group("night_light")
 
 	var flat: bool = Items.info(id).layer == "ground"
 	var tall := id in ["tree", "blossom", "pine", "lamp", "house", "arcade"]
-	var target := Vector3(0, 0.62 if tall else (0.0 if flat else (0.47 if id in ["girl", "computer", "boba"] else 0.32)), 0)
+	var art := id.begins_with("custom_")
+	var target := Vector3(0, 0.48 if art else 0.62 if tall else (0.0 if flat else (0.47 if id in ["girl", "computer", "boba"] else 0.32)), 0)
 	var camera := Camera3D.new()
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
-	camera.size = 1.55 if tall or flat else 1.05
+	camera.size = 1.55 if tall or flat else 1.15 if art else 1.05
 	view.add_child(camera)
 	camera.look_at_from_position(target + Vector3(0, 2.2, 3), target)
 

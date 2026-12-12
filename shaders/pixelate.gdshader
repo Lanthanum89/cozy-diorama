@@ -15,13 +15,15 @@ void fragment() {
 	vec2 uv = (cell + 0.5) * step_uv;
 	vec3 colour = textureLod(screen, uv, 0.0).rgb;
 
+	vec2 reach = SCREEN_PIXEL_SIZE * max(block, 2.0);
+
 	// Ink the darker side of any sharp change, like a drawn outline.
 	float here = luma(colour);
 	float edge = 0.0;
-	edge = max(edge, luma(textureLod(screen, uv + vec2(step_uv.x, 0.0), 0.0).rgb) - here);
-	edge = max(edge, luma(textureLod(screen, uv - vec2(step_uv.x, 0.0), 0.0).rgb) - here);
-	edge = max(edge, luma(textureLod(screen, uv + vec2(0.0, step_uv.y), 0.0).rgb) - here);
-	edge = max(edge, luma(textureLod(screen, uv - vec2(0.0, step_uv.y), 0.0).rgb) - here);
+	edge = max(edge, luma(textureLod(screen, uv + vec2(reach.x, 0.0), 0.0).rgb) - here);
+	edge = max(edge, luma(textureLod(screen, uv - vec2(reach.x, 0.0), 0.0).rgb) - here);
+	edge = max(edge, luma(textureLod(screen, uv + vec2(0.0, reach.y), 0.0).rgb) - here);
+	edge = max(edge, luma(textureLod(screen, uv - vec2(0.0, reach.y), 0.0).rgb) - here);
 
 	// Limited palette with a checkerboard dither between steps.
 	float dither = (mod(cell.x + cell.y, 2.0) - 0.5) / 48.0;

@@ -19,7 +19,9 @@ const TIMES := [
 		"sun_energy": 0.35, "ambient": Color("9a7ad6"), "ambient_energy": 0.5, "glow": 2.0, "night": true},
 ]
 
+const MAX_DRAWINGS := 20
 var save_path := "user://diorama.json"
+var drawings_path := "user://drawings.json"
 
 # layer name -> { Vector2i cell -> {"id": String, "rot": int} }
 var placed := {"ground": {}, "object": {}}
@@ -54,6 +56,9 @@ var clock := 0.0
 var touch := false  # true once a finger has been used
 var fingers := {}  # finger index -> screen position
 var tap_cell := Vector2i(-1, -1)  # a tap waiting for the finger to lift
+var swiping := false  # a finger dragging the sky to turn the view
+var use_keys := false  # the arrow keys are steering the cursor
+var key_cell := Vector2i(HALF, HALF)
 
 
 func _ready() -> void:
@@ -62,6 +67,7 @@ func _ready() -> void:
 	_build_island()
 	_build_extras()
 	_build_pixel_filter()
+	load_drawings()  # before the island, which may use them
 	hud = Hud.new()
 	hud.game = self
 	add_child(hud)
@@ -120,7 +126,7 @@ func _build_pixel_filter() -> void:
 	layer.add_child(screen)
 	# Keep the art pixels the same apparent size on a laptop and a tablet.
 	var resize := func() -> void:
-		material.set_shader_parameter("block", maxf(2.0, roundf(get_window().size.y / 450.0)))
+		material.set_shader_parameter("block", maxf(1.0, roundf(get_window().size.y / 900.0)))
 	get_window().size_changed.connect(resize)
 	resize.call()
 
@@ -335,6 +341,80 @@ func load_game() -> bool:
 	return true
 
 
+# ---------------------------------------------------------------- your drawings
+
+func load_drawings() -> void:
+	Items.custom = []
+	if not FileAccess.file_exists(drawings_path):
+		return
+	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(drawings_path))
+	if not data is Array:
+		return
+	for d: Variant in data:
+		if d is Dictionary and str(d.get("id", "")).begins_with("custom_") and d.get("pixels") is Array:
+			Items.custom.append({"id": d.id, "name": str(d.get("name", "Art")), "layer": "object", "pixels": _to_32(d.pixels)})
+
+
+## Doubles a 16 x 16 drawing from an earlier version to 32 x 32.
+func _to_32(pixels: Array) -> Array:
+	if pixels.size() != 256:
+		return pixels
+	var big: Array = []
+	for i in 1024:
+		big.append(pixels[(i / 64) * 16 + (i % 32) / 2])
+	return big
+
+
+func _store_drawings() -> void:
+	var file := FileAccess.open(drawings_path, FileAccess.WRITE)
+	if file:
+		file.store_string(JSON.stringify(Items.custom))
+	else:
+		hud.toast("Couldn't save your drawing")
+
+
+func open_drawing() -> void:
+	painting = false
+	var current := Items.info(selected)
+	if current.has("pixels") and not erasing:
+		hud.draw_panel.open(selected, current.pixels)
+	else:
+		hud.draw_panel.open("", [])
+
+
+func save_drawing(id: String, pixels: Array) -> void:
+	if id.is_empty():
+		if Items.custom.size() >= MAX_DRAWINGS:
+			hud.toast("Your art shelf is full (20)")
+			return
+		var number := 1
+		while Items.custom.any(func(d: Dictionary) -> bool: return d.name == "Art %d" % number):
+			number += 1
+		id = "custom_%d_%d" % [int(Time.get_unix_time_from_system()), number]
+		Items.custom.append({"id": id, "name": "Art %d" % number, "layer": "object", "pixels": pixels})
+	else:
+		Items.info(id).pixels = pixels  # same dictionary that is in the list
+		for cell: Vector2i in placed.object.keys():
+			if placed.object[cell].id == id:
+				_set_cell("object", cell, placed.object[cell], false)
+	_store_drawings()
+	hud.show_drawings(true)
+	select(id)
+	_play_pop(1.3)
+
+
+func delete_drawing(id: String) -> void:
+	for cell: Vector2i in placed.object.keys():
+		if placed.object[cell].id == id:
+			_set_cell("object", cell, {})
+	history.clear()  # old steps could point at the deleted drawing
+	Items.custom = Items.custom.filter(func(d: Dictionary) -> bool: return d.id != id)
+	_store_drawings()
+	save_game()
+	hud.show_drawings(true)
+	select("tree")
+
+
 func take_photo() -> void:
 	hud.visible = false
 	cursor.visible = false
@@ -441,31 +521,39 @@ func cell_at(screen: Vector2) -> Vector2i:
 
 ## Tracks fingers so two of them can pinch to zoom.
 func _input(event: InputEvent) -> void:
+	if hud.drawing():
+		fingers.clear()
+		return
 	if event is InputEventScreenTouch:
 		touch = true
 		if event.pressed:
 			fingers[event.index] = event.position
 			if fingers.size() > 1:
 				painting = false
+				swiping = false
 				tap_cell = Vector2i(-1, -1)
 		else:
 			fingers.erase(event.index)
 	elif event is InputEventScreenDrag and fingers.has(event.index):
-		var before := _finger_gap()
+		var before := _finger_line()
 		fingers[event.index] = event.position
-		var after := _finger_gap()
-		if before > 1.0 and after > 1.0:
-			zoom = clampf(zoom * before / after, 7.0, 18.0)
+		var after := _finger_line()
+		if before.length() > 1.0 and after.length() > 1.0:
+			zoom = clampf(zoom * before.length() / after.length(), 7.0, 18.0)
+			yaw += before.angle_to(after)  # twist two fingers to turn
 
 
-func _finger_gap() -> float:
+## The line from one finger to the other, or zero without exactly two.
+func _finger_line() -> Vector2:
 	if fingers.size() != 2:
-		return 0.0
+		return Vector2.ZERO
 	var points: Array = fingers.values()
-	return (points[0] as Vector2).distance_to(points[1])
+	return (points[1] as Vector2) - (points[0] as Vector2)
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if hud.drawing():
+		return
 	if event is InputEventMouseButton:
 		match event.button_index:
 			MOUSE_BUTTON_LEFT:
@@ -474,7 +562,9 @@ func _unhandled_input(event: InputEvent) -> void:
 					# A finger places on lift, so a pinch never drops an item.
 					if event.pressed:
 						tap_cell = cell_at(event.position)
+						swiping = not in_grid(tap_cell)
 					else:
+						swiping = false
 						_use_tool(tap_cell)
 						tap_cell = Vector2i(-1, -1)
 				elif event.pressed:
@@ -493,10 +583,13 @@ func _unhandled_input(event: InputEvent) -> void:
 			MOUSE_BUTTON_WHEEL_DOWN:
 				zoom = minf(18.0, zoom + 0.8)
 	elif event is InputEventMouseMotion:
+		use_keys = false
 		if right_down:
 			right_drag += event.relative.length()
 			if right_drag >= 6.0:
 				yaw -= event.relative.x * 0.008
+		elif swiping:
+			yaw -= event.relative.x * 0.008
 		elif painting:
 			# Drag to paint paths, ponds and fences, or to erase a trail.
 			var cell := cell_at(event.position)
@@ -506,15 +599,73 @@ func _unhandled_input(event: InputEvent) -> void:
 					tap_cell = Vector2i(-1, -1)
 				if not in_grid(tap_cell):
 					_use_tool(cell)
-	elif event is InputEventKey and event.pressed and not event.echo:
-		match event.keycode:
-			KEY_R: rotate_item()
-			KEY_Q: turn_view(-1)
-			KEY_E: turn_view(1)
-			KEY_X: toggle_eraser()
-			KEY_T: next_time()
-			KEY_P: take_photo()
-			KEY_Z: undo()
+	elif event is InputEventKey and event.pressed:
+		_key(event)
+
+
+func _key(event: InputEventKey) -> void:
+	# These keep working while held down.
+	match event.keycode:
+		KEY_LEFT: _move_cursor(Vector3.LEFT)
+		KEY_RIGHT: _move_cursor(Vector3.RIGHT)
+		KEY_UP: _move_cursor(Vector3.FORWARD)
+		KEY_DOWN: _move_cursor(Vector3.BACK)
+		KEY_EQUAL, KEY_PLUS, KEY_KP_ADD: zoom = maxf(7.0, zoom - 0.8)
+		KEY_MINUS, KEY_KP_SUBTRACT: zoom = minf(18.0, zoom + 0.8)
+	if event.echo:
+		return
+	match event.keycode:
+		KEY_SPACE, KEY_ENTER, KEY_KP_ENTER:
+			_start_keys()
+			_use_tool(key_cell)
+		KEY_DELETE, KEY_BACKSPACE:
+			_start_keys()
+			erase(key_cell)
+		KEY_COMMA: _cycle_item(-1)
+		KEY_PERIOD: _cycle_item(1)
+		KEY_0, KEY_KP_0:
+			zoom = 13.5
+			yaw = PI / 4.0
+		KEY_R: rotate_item()
+		KEY_Q: turn_view(-1)
+		KEY_E: turn_view(1)
+		KEY_X: toggle_eraser()
+		KEY_T: next_time()
+		KEY_P: take_photo()
+		KEY_Z: undo()
+		KEY_D: open_drawing()
+		KEY_M: hud.show_drawings(not hud.art_grid.visible)
+		KEY_H: hud.toggle_help()
+
+
+func _start_keys() -> void:
+	if not use_keys:
+		use_keys = true
+		if in_grid(hover):
+			key_cell = hover
+
+
+## Arrows follow the screen, whichever way the island is turned.
+func _move_cursor(direction: Vector3) -> void:
+	_start_keys()
+	var world_direction := direction.rotated(Vector3.UP, yaw - 0.1)
+	var step := Vector2i(signi(roundi(world_direction.x)), 0)
+	if absf(world_direction.z) > absf(world_direction.x):
+		step = Vector2i(0, signi(roundi(world_direction.z)))
+	key_cell = (key_cell + step).clamp(Vector2i.ZERO, Vector2i(GRID - 1, GRID - 1))
+	# Holding Space paints a trail, like dragging the mouse.
+	if Input.is_key_pressed(KEY_SPACE) and (erasing or Items.info(selected).layer == "ground" or selected == "fence"):
+		_use_tool(key_cell)
+
+
+## Steps through whichever items the shelf is showing.
+func _cycle_item(step: int) -> void:
+	var page: Array = Items.custom if hud.art_grid.visible else Items.LIST
+	if page.is_empty():
+		return
+	var ids := page.map(func(item: Dictionary) -> String: return item.id)
+	var index := ids.find(selected)
+	select(ids[0] if index < 0 else ids[posmod(index + step, ids.size())])
 
 
 func _use_tool(cell: Vector2i) -> void:
@@ -536,6 +687,9 @@ func _process(delta: float) -> void:
 	# With no mouse pointer, only preview while a finger is down.
 	if touch and not painting:
 		hovering = false
+	if use_keys:
+		hover = key_cell
+		hovering = true
 	cursor.visible = hovering
 	if hovering:
 		cursor.position = cell_position(hover) + Vector3(0, 0.05, 0)

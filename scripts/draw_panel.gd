@@ -1,0 +1,205 @@
+extends ColorRect
+## Draw your own decoration: paint 32 x 32 pixels, save, then place it.
+
+signal saved(id: String, pixels: Array)
+signal deleted(id: String)
+
+const Items = preload("res://scripts/items.gd")
+
+const SIZE := 32
+const CELL := 12
+const COLOURS := ["3d2352", "fffdf8", "ff6f91", "ffa6d5", "f56cb4", "bfa2ff",
+	"8fd8ff", "9be3d0", "6cc4c0", "ffe083", "ffb468", "ffdfcc", "d99ab8", "8a5a6e"]
+
+var editing := ""  # id of the drawing being changed, or empty for a new one
+var pixels: Array = []  # SIZE * SIZE hex colours, "" where empty
+var colour: String = COLOURS[0]
+var canvas: Control
+var delete_button: Button
+var heading: Label
+var last := Vector2i(-1, -1)
+var cursor := Vector2i(16, 16)
+var keys := false  # show the keyboard cursor
+var paint_buttons: Array[Button] = []
+
+
+func _ready() -> void:
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	color = Color(0.2, 0.08, 0.3, 0.6)  # also stops clicks reaching the island
+	visible = false
+
+	var centre := CenterContainer.new()
+	centre.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	add_child(centre)
+	var panel := PanelContainer.new()
+	centre.add_child(panel)
+	var column := VBoxContainer.new()
+	column.add_theme_constant_override("separation", 12)
+	panel.add_child(column)
+
+	heading = Label.new()
+	heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	column.add_child(heading)
+
+	var middle := HBoxContainer.new()
+	middle.add_theme_constant_override("separation", 16)
+	column.add_child(middle)
+
+	canvas = Control.new()
+	canvas.custom_minimum_size = Vector2(SIZE, SIZE) * CELL
+	canvas.draw.connect(_draw_canvas)
+	canvas.gui_input.connect(_canvas_input)
+	middle.add_child(canvas)
+
+	var paints := GridContainer.new()
+	paints.columns = 2
+	paints.add_theme_constant_override("h_separation", 8)
+	paints.add_theme_constant_override("v_separation", 8)
+	middle.add_child(paints)
+	var group := ButtonGroup.new()
+	for hex: String in COLOURS + [""]:
+		var b := Button.new()
+		b.custom_minimum_size = Vector2(44, 44)
+		b.toggle_mode = true
+		b.button_group = group
+		b.focus_mode = Control.FOCUS_NONE
+		if hex.is_empty():
+			b.text = "X"
+			b.tooltip_text = "Rubber"
+		else:
+			for state: String in ["normal", "hover", "pressed", "hover_pressed"]:
+				var box := StyleBoxFlat.new()
+				box.bg_color = Color(hex)
+				box.anti_aliasing = false
+				box.set_border_width_all(6 if state.ends_with("pressed") else 2)
+				box.border_color = Color("fffdf8") if state.ends_with("pressed") else Color("7a4a9e")
+				if state.ends_with("pressed") and hex == "fffdf8":
+					box.border_color = Color("f56cb4")
+				b.add_theme_stylebox_override(state, box)
+		b.button_pressed = hex == colour
+		b.pressed.connect(func() -> void: colour = hex)
+		paints.add_child(b)
+		paint_buttons.append(b)
+
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 10)
+	column.add_child(row)
+	_button(row, "Save", _save)
+	_button(row, "New", func() -> void: open("", []))
+	_button(row, "Wipe", func() -> void: _fill([]))
+	delete_button = _button(row, "Delete", _delete)
+	_button(row, "Close", func() -> void: visible = false)
+
+
+func _button(parent: Control, text: String, action: Callable) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.focus_mode = Control.FOCUS_NONE
+	b.pressed.connect(action)
+	parent.add_child(b)
+	return b
+
+
+func open(id: String, drawing: Array) -> void:
+	editing = id
+	heading.text = "Edit your item" if id else "Draw a new item"
+	delete_button.visible = not id.is_empty()
+	delete_button.text = "Delete"
+	_fill(drawing)
+	visible = true
+
+
+func _fill(drawing: Array) -> void:
+	pixels = drawing.duplicate()
+	if pixels.size() != SIZE * SIZE:
+		pixels.resize(SIZE * SIZE)
+		pixels.fill("")
+	canvas.queue_redraw()
+
+
+func _draw_canvas() -> void:
+	for y in SIZE:
+		for x in SIZE:
+			var hex: String = pixels[y * SIZE + x]
+			var shade := Color("f3e3fb") if (x + y) % 2 == 0 else Color("e8d2f5")
+			canvas.draw_rect(Rect2(x * CELL, y * CELL, CELL, CELL), shade if hex.is_empty() else Color(hex))
+	if keys:
+		canvas.draw_rect(Rect2(Vector2(cursor) * CELL, Vector2(CELL, CELL)), Color("3d2352"), false, 3.0)
+
+
+## Arrows move, Space paints, Delete rubs out, comma and full stop change colour.
+func _unhandled_key_input(event: InputEvent) -> void:
+	if not visible or not event.pressed:
+		return
+	var move := Vector2i.ZERO
+	match event.keycode:
+		KEY_LEFT: move = Vector2i.LEFT
+		KEY_RIGHT: move = Vector2i.RIGHT
+		KEY_UP: move = Vector2i.UP
+		KEY_DOWN: move = Vector2i.DOWN
+		KEY_SPACE: _dab(colour)
+		KEY_DELETE, KEY_BACKSPACE: _dab("")
+		KEY_COMMA: _pick(-1)
+		KEY_PERIOD: _pick(1)
+		KEY_ENTER, KEY_KP_ENTER: _save()
+		KEY_ESCAPE: visible = false
+		_: return
+	if move != Vector2i.ZERO:
+		keys = true
+		cursor = (cursor + move).clamp(Vector2i.ZERO, Vector2i(SIZE - 1, SIZE - 1))
+		if Input.is_key_pressed(KEY_SPACE):
+			_dab(colour)
+		canvas.queue_redraw()
+	get_viewport().set_input_as_handled()
+
+
+func _dab(hex: String) -> void:
+	keys = true
+	pixels[cursor.y * SIZE + cursor.x] = hex
+	canvas.queue_redraw()
+
+
+func _pick(step: int) -> void:
+	var all: Array = COLOURS + [""]
+	var index := posmod(all.find(colour) + step, all.size())
+	colour = all[index]
+	paint_buttons[index].button_pressed = true
+
+
+func _canvas_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		last = Vector2i(-1, -1)
+		if event.pressed:
+			_paint(event.position)
+	elif event is InputEventMouseMotion and event.button_mask & MOUSE_BUTTON_MASK_LEFT:
+		_paint(event.position)
+
+
+## Paints a line from the previous point, so quick strokes have no gaps.
+func _paint(at: Vector2) -> void:
+	var cell := Vector2i((at / CELL).floor())
+	var from := cell if last.x < 0 else last
+	var steps := maxi(1, maxi(absi(cell.x - from.x), absi(cell.y - from.y)))
+	for i in steps + 1:
+		var p := Vector2i(Vector2(from).lerp(Vector2(cell), float(i) / steps).round())
+		if p.x >= 0 and p.x < SIZE and p.y >= 0 and p.y < SIZE:
+			pixels[p.y * SIZE + p.x] = colour
+	last = cell
+	canvas.queue_redraw()
+
+
+func _save() -> void:
+	if pixels.all(func(hex: String) -> bool: return hex.is_empty()):
+		heading.text = "Draw something first!"
+		return
+	visible = false
+	saved.emit(editing, pixels.duplicate())
+
+
+func _delete() -> void:
+	if delete_button.text == "Delete":
+		delete_button.text = "Really delete?"
+		return
+	visible = false
+	deleted.emit(editing)

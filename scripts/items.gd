@@ -43,12 +43,13 @@ const WHITE := Color("fffdf8")
 const ORANGE := Color("ffb468")
 const SKIN := Color("ffdfcc")
 
+static var custom: Array = []  # your drawings: {"id", "name", "layer", "pixels"}
 static var _materials := {}
 static var _glow: StandardMaterial3D
 
 
 static func info(id: String) -> Dictionary:
-	for item in LIST:
+	for item: Dictionary in LIST + custom:
 		if item.id == id:
 			return item
 	return {}
@@ -118,9 +119,34 @@ static func _eyes(parent: Node3D, y: float, z: float, spread: float) -> void:
 		ball(parent, 0.03, Vector3(side * (spread + 0.055), y - 0.05, z - 0.015), PINK_DARK, Vector3(1, 0.6, 0.5))
 
 
+## Turns a drawing into a chunky little standee, one block per pixel.
+static func _build_drawing(parent: Node3D, pixels: Array) -> void:
+	const PIXEL := 0.03
+	var lowest := 0
+	for i in pixels.size():
+		if pixels[i] != "":
+			lowest = maxi(lowest, i / 32)
+	var block := BoxMesh.new()
+	block.size = Vector3(PIXEL, PIXEL, 0.14)
+	var by_colour := {}
+	for i in pixels.size():
+		var hex: String = pixels[i]
+		if hex == "":
+			continue
+		if not by_colour.has(hex):
+			by_colour[hex] = SurfaceTool.new()
+		var at := Vector3((i % 32 - 15.5) * PIXEL, (lowest - i / 32 + 0.5) * PIXEL, 0)
+		(by_colour[hex] as SurfaceTool).append_from(block, 0, Transform3D(Basis(), at))
+	for hex: String in by_colour:
+		_add(parent, (by_colour[hex] as SurfaceTool).commit(), Vector3.ZERO, Color(hex))
+
+
 static func build(id: String) -> Node3D:
 	var n := Node3D.new()
 	n.name = id
+	if id.begins_with("custom_"):
+		_build_drawing(n, info(id).get("pixels", []))
+		return n
 	match id:
 		"tree", "blossom":
 			var main_color := LEAF if id == "tree" else PINK

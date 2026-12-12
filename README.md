@@ -10,7 +10,7 @@ Open Godot, choose **Import**, pick `project.godot` in this folder, then press *
 
 ## Android tablet
 
-Tap to place, drag to paint, pinch to zoom. Use the Eraser and Turn buttons in place of right-click and Q / E.
+Tap to place, drag to paint, pinch to zoom. Swipe the sky or twist two fingers to turn. Use the Eraser and Turn buttons in place of right-click and Q / E.
 
 To rebuild the APK (needs Godot's Android export templates, Java 17 and the Android SDK):
 
@@ -20,18 +20,30 @@ flatpak run org.godotengine.Godot --headless --path . --export-debug Android bui
 
 ## Controls
 
-| Action | Mouse / key |
-| --- | --- |
-| Place the selected item | Left click (drag to paint paths, ponds and fences) |
-| Remove something | Right click, or the Eraser (X) |
-| Rotate the item | R |
-| Turn the view | Q / E, or right-drag |
-| Zoom | Scroll wheel |
-| Day, sunset, night | T |
-| Undo | Z |
-| Save a photo to your Pictures folder | P |
+| Action | Mouse | Keyboard |
+| --- | --- | --- |
+| Move the cursor | Point | Arrows |
+| Place (drag or hold to paint) | Left click | Space or Enter |
+| Remove | Right click | Delete |
+| Previous / next item | Shelf | , and . |
+| Zoom | Scroll wheel | + and - |
+| Turn the view | Right-drag | Q / E |
+| Reset the view | | 0 |
+| Rotate the item | | R |
+| Eraser | | X |
+| Undo | | Z |
+| Time of day | | T |
+| Draw / My art | | D / M |
+| Photo | | P |
+| Show this list | | H |
+
+While drawing: arrows move, Space paints, Delete rubs out, , and . change colour, Enter saves, Esc closes.
 
 Your island saves automatically.
+
+## Draw your own
+
+Press **Draw**, paint on the 32 x 32 grid and press **Save**. Your drawing appears under **My art**. Select it and press **Draw** again to edit or delete it.
 
 ## Add your own decoration
 
