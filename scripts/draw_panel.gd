@@ -197,6 +197,12 @@ func _save() -> void:
 	saved.emit(editing, pixels.duplicate())
 
 
+## The game couldn't keep the drawing: show the panel again, pixels intact.
+func refuse(reason: String) -> void:
+	heading.text = reason
+	visible = true
+
+
 func _delete() -> void:
 	if delete_button.text == "Delete":
 		delete_button.text = "Really delete?"

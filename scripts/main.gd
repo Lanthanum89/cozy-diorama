@@ -56,6 +56,7 @@ var clock := 0.0
 var touch := false  # true once a finger has been used
 var fingers := {}  # finger index -> screen position
 var tap_cell := Vector2i(-1, -1)  # a tap waiting for the finger to lift
+var drag_cell := Vector2i(-1, -1)  # the last cell a drag used, so it acts once per cell
 var swiping := false  # a finger dragging the sky to turn the view
 var use_keys := false  # the arrow keys are steering the cursor
 var key_cell := Vector2i(HALF, HALF)
@@ -378,6 +379,8 @@ func open_drawing() -> void:
 	var current := Items.info(selected)
 	if current.has("pixels") and not erasing:
 		hud.draw_panel.open(selected, current.pixels)
+	elif Items.custom.size() >= MAX_DRAWINGS:
+		hud.toast("Your art shelf is full (20). Delete one to draw a new one")
 	else:
 		hud.draw_panel.open("", [])
 
@@ -385,7 +388,8 @@ func open_drawing() -> void:
 func save_drawing(id: String, pixels: Array) -> void:
 	if id.is_empty():
 		if Items.custom.size() >= MAX_DRAWINGS:
-			hud.toast("Your art shelf is full (20)")
+			# Reopen the panel with the drawing still on it, rather than losing it.
+			hud.draw_panel.refuse("Your art shelf is full (20). Delete one first")
 			return
 		var number := 1
 		while Items.custom.any(func(d: Dictionary) -> bool: return d.name == "Art %d" % number):
@@ -558,6 +562,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		match event.button_index:
 			MOUSE_BUTTON_LEFT:
 				painting = event.pressed
+				drag_cell = Vector2i(-1, -1)
 				if event.device == InputEvent.DEVICE_ID_EMULATION:
 					# A finger places on lift, so a pinch never drops an item.
 					if event.pressed:
@@ -568,7 +573,8 @@ func _unhandled_input(event: InputEvent) -> void:
 						_use_tool(tap_cell)
 						tap_cell = Vector2i(-1, -1)
 				elif event.pressed:
-					_use_tool(cell_at(event.position))
+					drag_cell = cell_at(event.position)
+					_use_tool(drag_cell)
 			MOUSE_BUTTON_RIGHT:
 				if event.pressed:
 					right_down = true
@@ -596,9 +602,13 @@ func _unhandled_input(event: InputEvent) -> void:
 			if erasing or Items.info(selected).layer == "ground" or selected == "fence":
 				if in_grid(tap_cell) and cell != tap_cell:
 					_use_tool(tap_cell)
+					drag_cell = tap_cell
 					tap_cell = Vector2i(-1, -1)
-				if not in_grid(tap_cell):
+				# Only act on entering a new cell, or the eraser would take the
+				# object and then the path under it while the pointer wobbles.
+				if not in_grid(tap_cell) and cell != drag_cell:
 					_use_tool(cell)
+					drag_cell = cell
 	elif event is InputEventKey and event.pressed:
 		_key(event)
 
@@ -652,9 +662,11 @@ func _move_cursor(direction: Vector3) -> void:
 	var step := Vector2i(signi(roundi(world_direction.x)), 0)
 	if absf(world_direction.z) > absf(world_direction.x):
 		step = Vector2i(0, signi(roundi(world_direction.z)))
+	var before := key_cell
 	key_cell = (key_cell + step).clamp(Vector2i.ZERO, Vector2i(GRID - 1, GRID - 1))
-	# Holding Space paints a trail, like dragging the mouse.
-	if Input.is_key_pressed(KEY_SPACE) and (erasing or Items.info(selected).layer == "ground" or selected == "fence"):
+	# Holding Space paints a trail, like dragging the mouse. Pushing against
+	# the edge stays on the same cell, so don't use the tool on it again.
+	if key_cell != before and Input.is_key_pressed(KEY_SPACE) and (erasing or Items.info(selected).layer == "ground" or selected == "fence"):
 		_use_tool(key_cell)
 
 
