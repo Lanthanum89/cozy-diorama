@@ -69,3 +69,7 @@ It shows up on the shelf with its own picture. The shelf fits 10 items per row.
 - `scripts/sparkles.gd`: stars and hearts in the sky
 - `shaders/pixelate.gdshader`: the pixel-art look (change `block` and `ink`)
 - `tools/make_font.py`: draws the pixel font in `fonts/`
+
+## Licence
+
+MIT, see `LICENSE`.
