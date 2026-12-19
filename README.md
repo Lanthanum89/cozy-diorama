@@ -61,6 +61,14 @@ In `scripts/items.gd`:
 
 It shows up on the shelf with its own picture. The shelf fits 10 items per row.
 
+## Test
+
+```bash
+flatpak run org.godotengine.Godot --headless --path . -s tests/diorama_test.gd
+```
+
+It prints `FAILURES: 0` and exits with 0 when everything passes. It uses its own files in `user://test/`, never your island.
+
 ## Files
 
 - `scripts/items.gd`: what each decoration looks like
