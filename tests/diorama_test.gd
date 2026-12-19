@@ -41,6 +41,7 @@ func run() -> void:
 	await _check_music_toggle()
 	await _check_drawing_instrument()
 	await _check_drawing_panel_looks()
+	await _check_remove_button()
 	print("FAILURES: %d" % failures)
 	quit(1 if failures else 0)
 
@@ -647,4 +648,20 @@ func _check_drawing_panel_looks() -> void:
 	check(panel.behaviour_buttons.hops.get_theme_stylebox("normal").bg_color == panel.CHIP, "behaviours look like chips")
 	var first: Node = panel.behaviour_buttons.hops.get_parent().get_child(0)
 	check(first is Label and first.text == "It can:", "the behaviour row starts with a label")
+	await close_game(game)
+
+
+## On a tablet there is no red cursor, so the Remove button says what to do and turns red.
+func _check_remove_button() -> void:
+	var game := await open_game()
+	var button := toolbar_button(game, "Remove")
+	check(button != null, "the toolbar has a Remove button")
+	button.pressed.emit()
+	check(game.erasing and button.button_pressed, "pressing Remove turns removing on and holds the button down")
+	check(game.hud.message.text == game.REMOVE_HINT, "turning Remove on explains how to use it")
+	check(button.get_theme_stylebox("pressed").bg_color == game.hud.REMOVE_RED, "Remove turns red while on")
+	game.hud.message.text = ""
+	button.pressed.emit()
+	check(not game.erasing and not button.button_pressed, "pressing Remove again stops")
+	check(game.hud.message.text == "", "turning Remove off shows no message")
 	await close_game(game)
