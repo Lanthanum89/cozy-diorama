@@ -504,18 +504,29 @@ func open_drawing() -> void:
 
 ## behaviours: which of Items.BEHAVIOURS are ticked, such as {"floats": true}, and
 ## the drawing's instrument, such as {"sound": "drum"}.
-func save_drawing(id: String, pixels: Array, behaviours := {}) -> void:
+## The first free "Art N", for a new drawing.
+func next_art_name() -> String:
+	var number := 1
+	while Items.custom.any(func(d: Dictionary) -> bool: return d.name == "Art %d" % number):
+		number += 1
+	return "Art %d" % number
+
+
+## name: what the player typed, already trimmed. Empty keeps the old name,
+## or picks "Art N" for a new drawing. Duplicate names are fine: drawings go by id.
+func save_drawing(id: String, pixels: Array, behaviours := {}, name := "") -> void:
 	if id.is_empty():
 		if Items.custom.size() >= MAX_DRAWINGS:
 			# Reopen the panel with the drawing still on it, rather than losing it.
 			hud.draw_panel.refuse("Your art shelf is full (20). Delete one first")
 			return
-		var number := 1
-		while Items.custom.any(func(d: Dictionary) -> bool: return d.name == "Art %d" % number):
-			number += 1
-		id = "custom_%d_%d" % [int(Time.get_unix_time_from_system()), number]
-		Items.custom.append({"id": id, "name": "Art %d" % number, "layer": "object", "pixels": pixels})
+		id = "custom_%d_%d" % [int(Time.get_unix_time_from_system()), Items.custom.size() + 1]
+		while Items.info(id).has("pixels"):
+			id += "_"
+		Items.custom.append({"id": id, "name": next_art_name(), "layer": "object", "pixels": pixels})
 	var drawing := Items.info(id)  # the same dictionary that is in the list
+	if not name.is_empty():
+		drawing.name = name
 	drawing.pixels = pixels
 	for what: String in Items.BEHAVIOURS:
 		if Items.ticked(behaviours, what):

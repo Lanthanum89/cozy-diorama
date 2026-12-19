@@ -46,6 +46,7 @@ func _ready() -> void:
 	draw_panel = DrawPanel.new()
 	root.add_child(draw_panel)
 	draw_panel.saved.connect(game.save_drawing)
+	draw_panel.name_for_new = game.next_art_name
 	draw_panel.deleted.connect(game.delete_drawing)
 
 
