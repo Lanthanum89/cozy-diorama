@@ -40,6 +40,7 @@ func run() -> void:
 	_check_instrument_waves()
 	await _check_music_toggle()
 	await _check_drawing_instrument()
+	await _check_drawing_names()
 	print("FAILURES: %d" % failures)
 	quit(1 if failures else 0)
 
@@ -631,4 +632,41 @@ func _check_drawing_instrument() -> void:
 	game.open_drawing()
 	game.hud.draw_panel.visible = false
 	check(game.hud.draw_panel.sound_buttons.chime.button_pressed, "a drawing with no instrument shows Chime")
+	await close_game(game)
+
+
+## Players name their drawings in the panel; the name survives a reload.
+func _check_drawing_names() -> void:
+	var game := await open_game()
+	var panel: Control = game.hud.draw_panel
+	game.open_drawing()
+	check(panel.name_box.text == "Art 1", "a new drawing starts out as Art 1")
+	panel._fill(blank_drawing())
+	panel.name_box.text = "  Fluffy cloud  "
+	panel._save()
+	var id: String = game.selected
+	var items := items_script()
+	check(items.info(id).name == "Fluffy cloud", "the typed name is kept, without the spaces")
+	check(toolbar_button(game, "Fluffy cloud") != null, "the shelf shows the name")
+	game.open_drawing()
+	check(panel.name_box.text == "Fluffy cloud", "editing a drawing shows its name")
+	panel.name_box.text = "A really very long name indeed"
+	panel._save()
+	check(items.info(id).name.length() <= panel.NAME_MAX, "long names are cut to fit the shelf")
+	game.open_drawing()
+	panel.name_box.text = "   "
+	panel._save()
+	check(items.info(id).name == "A really very lo", "an empty box keeps the old name")
+	game.open_drawing()
+	panel.name_box.text = "Fluffy cloud"
+	panel._save()
+	game.open_drawing()  # the selected drawing, so pick New for a fresh one
+	panel.open("", [], {})
+	panel._fill(blank_drawing())
+	panel.name_box.text = ""
+	panel._save()
+	check(items.info(game.selected).name == "Art 1", "a new drawing left unnamed gets Art N")
+	await close_game(game)
+	game = await open_game(false)
+	check(items.info(id).name == "Fluffy cloud", "the name is still there after a reload")
 	await close_game(game)

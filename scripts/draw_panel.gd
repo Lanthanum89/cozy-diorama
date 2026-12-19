@@ -1,12 +1,13 @@
 extends ColorRect
 ## Draw your own decoration: paint 32 x 32 pixels, save, then place it.
 
-signal saved(id: String, pixels: Array, behaviours: Dictionary)
+signal saved(id: String, pixels: Array, behaviours: Dictionary, name: String)
 signal deleted(id: String)
 
 const Items = preload("res://scripts/items.gd")
 
 const SIZE := 32
+const NAME_MAX := 16  # fits under a shelf thumbnail
 const CELL := 12
 const COLOURS := ["3d2352", "fffdf8", "ff6f91", "ffa6d5", "f56cb4", "bfa2ff",
 	"8fd8ff", "9be3d0", "6cc4c0", "ffe083", "ffb468", "ffdfcc", "d99ab8", "8a5a6e"]
@@ -17,6 +18,8 @@ var colour: String = COLOURS[0]
 var canvas: Control
 var delete_button: Button
 var heading: Label
+var name_box: LineEdit
+var name_for_new := func() -> String: return "Art"  # set by the HUD to the next "Art N"
 var last := Vector2i(-1, -1)
 var cursor := Vector2i(16, 16)
 var keys := false  # show the keyboard cursor
@@ -43,6 +46,20 @@ func _ready() -> void:
 	heading = Label.new()
 	heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	column.add_child(heading)
+
+	var naming := HBoxContainer.new()
+	naming.alignment = BoxContainer.ALIGNMENT_CENTER
+	naming.add_theme_constant_override("separation", 10)
+	column.add_child(naming)
+	var name_label := Label.new()
+	name_label.text = "Name:"
+	naming.add_child(name_label)
+	name_box = LineEdit.new()
+	name_box.max_length = NAME_MAX
+	name_box.custom_minimum_size.x = 260
+	name_box.select_all_on_focus = true
+	name_box.text_submitted.connect(func(_text: String) -> void: name_box.release_focus())
+	naming.add_child(name_box)
 
 	var middle := HBoxContainer.new()
 	middle.add_theme_constant_override("separation", 16)
@@ -135,6 +152,8 @@ func _button(parent: Control, text: String, action: Callable) -> Button:
 func open(id: String, drawing: Array, behaviours: Dictionary) -> void:
 	editing = id
 	heading.text = "Edit your item" if id else "Draw a new item"
+	name_box.text = str(behaviours.get("name", "")) if id else name_for_new.call()
+	name_box.release_focus()
 	delete_button.visible = not id.is_empty()
 	delete_button.text = "Delete"
 	undo_steps.clear()
@@ -239,6 +258,7 @@ func _pick(step: int) -> void:
 
 func _canvas_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
+		name_box.release_focus()  # back to drawing, so the keys paint again
 		last = Vector2i(-1, -1)
 		if event.pressed:
 			_snapshot()
@@ -274,7 +294,12 @@ func _save() -> void:
 	for kind: String in sound_buttons:
 		if sound_buttons[kind].button_pressed:
 			ticked.sound = kind
-	saved.emit(editing, pixels.duplicate(), ticked)
+	saved.emit(editing, pixels.duplicate(), ticked, clean_name(name_box.text))
+
+
+## Trimmed and cut to fit under the shelf thumbnail. Empty means "pick one for me".
+static func clean_name(text: String) -> String:
+	return text.strip_edges().left(NAME_MAX).strip_edges()
 
 
 ## The game couldn't keep the drawing: show the panel again, pixels intact.
