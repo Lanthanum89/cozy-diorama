@@ -34,6 +34,8 @@ func run() -> void:
 	await _check_drawing_undo()
 	await _check_sound_toggle()
 	_check_item_keys()
+	await _check_drawing_behaviours()
+	await _check_wandering()
 	print("FAILURES: %d" % failures)
 	quit(1 if failures else 0)
 
@@ -397,7 +399,7 @@ func _check_clear_asks_twice() -> void:
 func _check_drawing_undo() -> void:
 	var game := await open_game()
 	var panel: Control = game.hud.draw_panel
-	panel.open("", [])
+	panel.open("", [], {})
 	var press := InputEventMouseButton.new()
 	press.button_index = MOUSE_BUTTON_LEFT
 	press.pressed = true
@@ -439,10 +441,108 @@ func _check_item_keys() -> void:
 	var hopping: Array = []
 	var painting: Array = []
 	for item: Dictionary in items.LIST:
-		if items.hops(item.id):
+		if items.does(item.id, "hops"):
 			hopping.append(item.id)
 		if items.paints(item.id):
 			painting.append(item.id)
 	check(hopping == ["cat", "bunny", "duck", "girl"], "the animals and the gamer hop, got %s" % [hopping])
 	check(painting == ["fence", "path", "water"], "fences, paths and ponds paint by dragging, got %s" % [painting])
-	check(not items.hops("no_such_item") and not items.paints("no_such_item"), "an unknown id neither hops nor paints")
+	check(not items.does("no_such_item", "hops") and not items.paints("no_such_item"), "an unknown id neither hops nor paints")
+
+
+func blank_drawing() -> Array:
+	var pixels: Array = []
+	pixels.resize(1024)
+	pixels.fill("")
+	pixels[500] = "fffdf8"
+	return pixels
+
+
+## Ticked behaviours are kept with the drawing, and old drawings stay as they were.
+func _check_drawing_behaviours() -> void:
+	write(DRAWINGS, JSON.stringify([
+		{"id": "custom_1", "name": "Old", "pixels": blank_drawing()},
+		{"id": "custom_2", "name": "Ghost", "pixels": blank_drawing(), "floats": true, "glows": true, "hops": "yes"},
+	]))
+	DirAccess.remove_absolute(SAVE)
+	var game := await open_game(false)
+	var items := items_script()
+	var old: Dictionary = items.info("custom_1")
+	check(not old.has("hops") and not old.has("floats") and not old.has("glows") and not old.has("wanders"), "an old drawing gets no behaviours")
+	var ghost: Dictionary = items.info("custom_2")
+	check(items.ticked(ghost, "floats") and items.ticked(ghost, "glows") and not ghost.has("hops"), "a drawing keeps its ticked behaviours, and only true ones")
+
+	var panel: Control = game.hud.draw_panel
+	game.select("custom_2")
+	game.open_drawing()
+	check(panel.behaviour_buttons.floats.button_pressed and panel.behaviour_buttons.glows.button_pressed, "editing a drawing shows its ticks")
+	check(not panel.behaviour_buttons.hops.button_pressed, "a behaviour it doesn't have is not ticked")
+	panel.behaviour_buttons.glows.button_pressed = false
+	panel.behaviour_buttons.wanders.button_pressed = true
+	panel._save()
+	ghost = items.info("custom_2")
+	check(items.ticked(ghost, "wanders") and not ghost.has("glows"), "changing the ticks changes the drawing")
+	var stored: Array = JSON.parse_string(FileAccess.get_file_as_string(DRAWINGS))
+	check(not stored[0].has("wanders") and items.ticked(stored[1], "wanders") and not stored[1].has("glows"), "the ticks are saved in the drawings file")
+
+	panel.open("", [], {})
+	check(panel.behaviour_buttons.values().all(func(b: Button) -> bool: return not b.button_pressed), "a new drawing starts with nothing ticked")
+	panel.visible = false
+
+	game.save_drawing("custom_1", blank_drawing(), {"glows": true})
+	game.clear_all()
+	game.select("custom_1")
+	game.place(Vector2i(4, 4))
+	var node: Node3D = game.nodes.object[Vector2i(4, 4)]
+	var meshes := node.find_children("*", "MeshInstance3D", true, false)
+	var lit: StandardMaterial3D = meshes[0].material_override
+	check(lit.emission_enabled, "a glowing drawing has a glowing colour")
+	check(node.find_children("*", "Light3D", true, false).is_empty(), "a glowing drawing adds no light")
+	game.set_time(2)
+	check(is_equal_approx(lit.emission_energy_multiplier, 2.0), "it glows brightest at night, like the windows")
+	game.set_time(0)
+	check(is_equal_approx(lit.emission_energy_multiplier, 0.3), "and gently by day")
+
+	game.save_drawing("custom_1", blank_drawing(), {"floats": true})
+	await frames(2)
+	node = game.nodes.object[Vector2i(4, 4)]
+	check(node.position.y > 0.15, "a floating drawing is up in the air")
+	await close_game(game)
+
+
+## Wandering moves only the picture, never what is saved or undone.
+func _check_wandering() -> void:
+	write(DRAWINGS, JSON.stringify([{"id": "custom_1", "name": "Walker", "pixels": blank_drawing(), "wanders": true}]))
+	DirAccess.remove_absolute(SAVE)
+	var game := await open_game(false)
+	game.clear_all()
+	game.history.clear()
+	game.select("custom_1")
+	game.place(Vector2i(0, 0))
+	game.select("rock")
+	game.place(Vector2i(1, 0))
+	check(game.wander_choices(Vector2i(0, 0)) == [Vector2i(0, 1)], "a wanderer in a corner by a rock can only go one way")
+	game.select("custom_1")
+	game.place(Vector2i(0, 2))
+	await frames(1)
+	game.wanderers[Vector2i(0, 2)].at = Vector2i(0, 1)  # the second wanderer is standing there
+	check(game.wander_choices(Vector2i(0, 0)).is_empty(), "two wanderers never share a tile")
+	game.erase(Vector2i(0, 2))
+
+	var steps: int = game.history.size()
+	var walk: Dictionary = game.wanderers[Vector2i(0, 0)]
+	walk.next = game.clock
+	await frames(60)
+	check(walk.at == Vector2i(0, 1), "a wanderer steps onto the free tile next door")
+	check(game.placed.object.get(Vector2i(0, 0), {}).get("id") == "custom_1" and not game.placed.object.has(Vector2i(0, 1)), "the island still has it on its own tile")
+	check(game.history.size() == steps, "wandering adds no undo steps")
+	game.save_game()
+	var saved: Dictionary = JSON.parse_string(FileAccess.get_file_as_string(SAVE))
+	var where: Array = saved.items.filter(func(i: Dictionary) -> bool: return i.id == "custom_1").map(func(i: Dictionary) -> Vector2i: return Vector2i(i.x, i.y))
+	check(where == [Vector2i(0, 0)], "the save has it on the tile it was placed on")
+
+	game.select("bench")
+	game.place(Vector2i(0, 1))
+	await frames(1)
+	check(walk.at == Vector2i(0, 0), "putting something where it stands sends it home")
+	await close_game(game)

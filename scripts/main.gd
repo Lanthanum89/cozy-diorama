@@ -31,6 +31,7 @@ var history: Array = []  # each entry is a list of changes that undo together
 var stroking := false  # a drag is going on, so its changes undo as one step
 var stroke: Array = []  # the history entry the current drag is filling
 var sound_on := true
+var wanderers := {}  # home tile -> where a wandering thing is now, and its stroll
 
 var selected := "tree"
 var erasing := false
@@ -226,6 +227,8 @@ func in_grid(cell: Vector2i) -> bool:
 
 ## Sets (or, with an empty entry, clears) one cell and updates what is on screen.
 func _set_cell(layer: String, cell: Vector2i, entry: Dictionary, animate := true) -> void:
+	if layer == "object":
+		wanderers.erase(cell)
 	if nodes[layer].has(cell):
 		var old: Node3D = nodes[layer][cell]
 		old.queue_free()
@@ -244,6 +247,51 @@ func _set_cell(layer: String, cell: Vector2i, entry: Dictionary, animate := true
 				.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 		_apply_night_lights()
 	_lift_objects(cell)
+
+
+## Hopping, floating and wandering. Only the node moves: what is saved, and what
+## undo knows about, is always the tile it was placed on.
+func _move_lively(home: Vector2i, id: String) -> void:
+	var node: Node3D = nodes.object[home]
+	var at := home
+	if Items.does(id, "wanders"):
+		var walk: Dictionary = wanderers.get(home, {"at": home, "from": cell_position(home), "start": 0.0, "next": clock + randf_range(2.0, 5.0)})
+		wanderers[home] = walk
+		if walk.at != home and placed.object.has(walk.at):
+			_walk_to(walk, home, node)  # something was put down where it stood
+		elif clock >= walk.next:
+			var choices := wander_choices(home)
+			_walk_to(walk, home if walk.at != home or choices.is_empty() else choices.pick_random(), node)
+		at = walk.at
+		var t := smoothstep(0.0, 1.0, (clock - walk.start) / 0.8)
+		var to := cell_position(at)
+		node.position.x = lerpf(walk.from.x, to.x, t)
+		node.position.z = lerpf(walk.from.z, to.z, t)
+	var y := 0.035 if placed.ground.has(at) else 0.0
+	if Items.does(id, "hops"):
+		y += maxf(0.0, sin(clock * 2.2 + home.x * 1.7 + home.y * 2.9) - 0.85) * 0.9
+	if Items.does(id, "floats"):
+		y += 0.3 + sin(clock * 1.6 + home.x + home.y * 2.0) * 0.08
+	node.position.y = y
+
+
+func _walk_to(walk: Dictionary, cell: Vector2i, node: Node3D) -> void:
+	walk.from = node.position
+	walk.at = cell
+	walk.start = clock
+	walk.next = clock + randf_range(3.0, 7.0)
+
+
+## The tiles next door a wanderer could step onto: on the island, with no object on
+## them, and with no other wanderer standing there.
+func wander_choices(home: Vector2i) -> Array[Vector2i]:
+	var taken: Array = wanderers.values().map(func(w: Dictionary) -> Vector2i: return w.at)
+	var free: Array[Vector2i] = []
+	for step: Vector2i in [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]:
+		var cell := home + step
+		if in_grid(cell) and not placed.object.has(cell) and not cell in taken:
+			free.append(cell)
+	return free
 
 
 ## Objects stand on top of path and pond tiles instead of sinking into them.
@@ -403,7 +451,11 @@ func load_drawings() -> void:
 		return
 	for d: Variant in data:
 		if d is Dictionary and str(d.get("id", "")).begins_with("custom_") and _good_pixels(d.get("pixels")):
-			Items.custom.append({"id": d.id, "name": str(d.get("name", "Art")), "layer": "object", "pixels": _to_32(d.pixels)})
+			var drawing := {"id": d.id, "name": str(d.get("name", "Art")), "layer": "object", "pixels": _to_32(d.pixels)}
+			for what: String in Items.BEHAVIOURS:
+				if Items.ticked(d, what):
+					drawing[what] = true
+			Items.custom.append(drawing)
 
 
 ## 16 x 16 (from an earlier version) or 32 x 32 colours, each one blank or a hex colour.
@@ -432,14 +484,15 @@ func open_drawing() -> void:
 	painting = false
 	var current := Items.info(selected)
 	if current.has("pixels") and not erasing:
-		hud.draw_panel.open(selected, current.pixels)
+		hud.draw_panel.open(selected, current.pixels, current)
 	elif Items.custom.size() >= MAX_DRAWINGS:
 		hud.toast("Your art shelf is full (20). Delete one to draw a new one")
 	else:
-		hud.draw_panel.open("", [])
+		hud.draw_panel.open("", [], {})
 
 
-func save_drawing(id: String, pixels: Array) -> void:
+## behaviours: which of Items.BEHAVIOURS are ticked, such as {"floats": true}.
+func save_drawing(id: String, pixels: Array, behaviours := {}) -> void:
 	if id.is_empty():
 		if Items.custom.size() >= MAX_DRAWINGS:
 			# Reopen the panel with the drawing still on it, rather than losing it.
@@ -450,11 +503,16 @@ func save_drawing(id: String, pixels: Array) -> void:
 			number += 1
 		id = "custom_%d_%d" % [int(Time.get_unix_time_from_system()), number]
 		Items.custom.append({"id": id, "name": "Art %d" % number, "layer": "object", "pixels": pixels})
-	else:
-		Items.info(id).pixels = pixels  # same dictionary that is in the list
-		for cell: Vector2i in placed.object.keys():
-			if placed.object[cell].id == id:
-				_set_cell("object", cell, placed.object[cell], false)
+	var drawing := Items.info(id)  # the same dictionary that is in the list
+	drawing.pixels = pixels
+	for what: String in Items.BEHAVIOURS:
+		if Items.ticked(behaviours, what):
+			drawing[what] = true
+		else:
+			drawing.erase(what)  # only ticked ones are stored, so old drawings look the same
+	for cell: Vector2i in placed.object.keys():
+		if placed.object[cell].id == id:
+			_set_cell("object", cell, placed.object[cell], false)
 	_store_drawings()
 	hud.show_drawings(true)
 	select(id)
@@ -530,7 +588,7 @@ func set_time(index: int) -> void:
 	sun.light_energy = t.sun_energy
 	environment.ambient_light_color = t.ambient
 	environment.ambient_light_energy = t.ambient_energy
-	Items.glow_material().emission_energy_multiplier = t.glow
+	Items.set_glow(t.glow)
 	fireflies.visible = t.night
 	_apply_night_lights()
 	hud.refresh()
@@ -788,11 +846,9 @@ func _process(delta: float) -> void:
 
 	# Animals breathe and hop now and then.
 	for cell: Vector2i in placed.object:
-		if Items.hops(placed.object[cell].id):
-			var animal: Node3D = nodes.object[cell]
-			var hop := maxf(0.0, sin(clock * 2.2 + cell.x * 1.7 + cell.y * 2.9) - 0.85)
-			var base := 0.035 if placed.ground.has(cell) else 0.0
-			animal.position.y = base + hop * 0.9
+		var id: String = placed.object[cell].id
+		if Items.does(id, "hops") or Items.does(id, "floats") or Items.does(id, "wanders"):
+			_move_lively(cell, id)
 
 	if fireflies.visible:
 		var i := 0

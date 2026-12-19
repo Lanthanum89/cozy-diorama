@@ -5,6 +5,9 @@ extends RefCounted
 # "ground" items are flat tiles; "object" items can sit on top of them.
 # Optional keys, left out when the default is right:
 #   "hops": true          it breathes and hops now and then
+#   "floats": true        it bobs in the air above its tile
+#   "glows": true         its colours light up at sunset and night, like the windows
+#   "wanders": true       it strolls to a free tile next door and back
 #   "paints": true        dragging lays a trail of it (ground tiles always do)
 #   "thumb_y": 0.32       how high the shelf picture looks (0.0 for ground tiles)
 #   "thumb_size": 1.05    how much the shelf picture shows (1.55 for ground tiles)
@@ -31,6 +34,9 @@ const LIST := [
 	{"id": "water", "name": "Pond", "layer": "ground"},
 ]
 
+# What a drawing can do, ticked in the drawing panel: key -> button label.
+const BEHAVIOURS := {"hops": "Hops", "floats": "Floats", "glows": "Glows", "wanders": "Wanders"}
+
 const LEAF := Color("9be3d0")
 const LEAF_DARK := Color("6cc4c0")
 const PINK := Color("ffa6d5")
@@ -51,10 +57,14 @@ const SKIN := Color("ffdfcc")
 static var custom: Array = []  # your drawings: {"id", "name", "layer", "pixels"}
 static var _materials := {}
 static var _glow: StandardMaterial3D
+static var _glowing := {}  # colour -> a material in that colour that glows like _glow
 
 
 static func info(id: String) -> Dictionary:
-	for item: Dictionary in LIST + custom:
+	for item: Dictionary in LIST:
+		if item.id == id:
+			return item
+	for item: Dictionary in custom:
 		if item.id == id:
 			return item
 	return {}
@@ -66,8 +76,15 @@ static func paints(id: String) -> bool:
 	return item.get("layer") == "ground" or item.get("paints", false)
 
 
-static func hops(id: String) -> bool:
-	return info(id).get("hops", false)
+## Does this item have one of the optional true-or-false keys, such as "hops"?
+static func does(id: String, what: String) -> bool:
+	return ticked(info(id), what)
+
+
+## True only for a real true, so "hops": "yes" in a hand-edited file means no.
+static func ticked(entry: Dictionary, what: String) -> bool:
+	var value: Variant = entry.get(what)
+	return value is bool and value
 
 
 static func material(color: Color) -> StandardMaterial3D:
@@ -88,6 +105,31 @@ static func glow_material() -> StandardMaterial3D:
 		_glow.emission = Color("ffcf6b")
 		_glow.emission_energy_multiplier = 0.1
 	return _glow
+
+
+## Sets how brightly every glowing thing shines, for the time of day.
+static func set_glow(energy: float) -> void:
+	glow_material().emission_energy_multiplier = energy
+	for m: StandardMaterial3D in _glowing.values():
+		m.emission_energy_multiplier = energy
+
+
+static func _glowing_material(color: Color) -> StandardMaterial3D:
+	if not _glowing.has(color):
+		var m: StandardMaterial3D = material(color).duplicate()
+		m.emission_enabled = true
+		m.emission = color
+		m.emission_energy_multiplier = glow_material().emission_energy_multiplier
+		_glowing[color] = m
+	return _glowing[color]
+
+
+## Swaps every plain colour in a model for a glowing one.
+static func _make_glow(model: Node3D) -> void:
+	for part: Node in model.find_children("*", "MeshInstance3D", true, false):
+		var m: Material = (part as MeshInstance3D).material_override
+		if m in _materials.values():
+			(part as MeshInstance3D).material_override = _glowing_material((m as StandardMaterial3D).albedo_color)
 
 
 static func _add(parent: Node3D, mesh: Mesh, pos: Vector3, color: Color) -> MeshInstance3D:
@@ -161,7 +203,14 @@ static func build(id: String) -> Node3D:
 	n.name = id
 	if id.begins_with("custom_"):
 		_build_drawing(n, info(id).get("pixels", []))
-		return n
+	else:
+		_build_shape(n, id)
+	if does(id, "glows"):
+		_make_glow(n)
+	return n
+
+
+static func _build_shape(n: Node3D, id: String) -> void:
 	match id:
 		"tree", "blossom":
 			var main_color := LEAF if id == "tree" else PINK
@@ -339,4 +388,3 @@ static func build(id: String) -> Node3D:
 			box(n, Vector3(1.0, 0.04, 1.0), Vector3(0, 0.02, 0), WATER)
 			box(n, Vector3(0.24, 0.01, 0.04), Vector3(-0.18, 0.045, -0.2), WHITE)
 			box(n, Vector3(0.16, 0.01, 0.04), Vector3(0.2, 0.045, 0.18), WHITE)
-	return n
