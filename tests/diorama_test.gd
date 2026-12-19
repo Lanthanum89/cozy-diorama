@@ -36,6 +36,10 @@ func run() -> void:
 	_check_item_keys()
 	await _check_drawing_behaviours()
 	await _check_wandering()
+	_check_tune_mapping()
+	_check_instrument_waves()
+	await _check_music_toggle()
+	await _check_drawing_instrument()
 	print("FAILURES: %d" % failures)
 	quit(1 if failures else 0)
 
@@ -545,4 +549,86 @@ func _check_wandering() -> void:
 	game.place(Vector2i(0, 1))
 	await frames(1)
 	check(walk.at == Vector2i(0, 0), "putting something where it stands sends it home")
+	await close_game(game)
+
+
+## Which things sound in a column, on which instrument and row.
+func _check_tune_mapping() -> void:
+	var items := items_script()
+	var music: GDScript = load("res://scripts/music.gd")
+	var by_sound := {}
+	for item: Dictionary in items.LIST:
+		var kind: String = items.instrument(item.id)
+		by_sound[kind] = by_sound.get(kind, []) + [item.id]
+	check(by_sound.get("bass") == ["tree", "blossom", "pine", "bush"], "trees and bushes are bass, got %s" % [by_sound.get("bass")])
+	check(by_sound.get("chime") == ["flowers", "mushroom", "boba"], "flowers, mushrooms and boba chime, got %s" % [by_sound.get("chime")])
+	check(by_sound.get("drum") == ["rock", "cat", "bunny", "duck", "girl"], "rocks and animals drum, got %s" % [by_sound.get("drum")])
+	check(by_sound.get("pad") == ["house", "lamp", "computer", "arcade"], "lights and screens are pads, got %s" % [by_sound.get("pad")])
+	check(by_sound.get("none") == ["fence", "bench", "path", "water"], "fences, benches and ground are silent, got %s" % [by_sound.get("none")])
+
+	var objects := {
+		Vector2i(3, 8): {"id": "tree"}, Vector2i(3, 0): {"id": "lamp"}, Vector2i(3, 4): {"id": "fence"},
+		Vector2i(3, 5): {"id": "cat"}, Vector2i(4, 1): {"id": "flowers"},
+	}
+	var wanderers := {Vector2i(3, 5): {"at": Vector2i(4, 5)}}
+	var day: Array = music.notes(objects, wanderers, 3, false).map(func(n: Dictionary) -> String: return "%s %d" % [n.instrument, n.row])
+	check(day == ["bass 8"], "by day column 3 plays only the tree, got %s" % [day])
+	var night: Array = music.notes(objects, wanderers, 3, true).map(func(n: Dictionary) -> String: return "%s %d" % [n.instrument, n.row])
+	night.sort()
+	check(night == ["bass 8", "pad 0"], "at night the lamp joins in, got %s" % [night])
+	var next: Array = music.notes(objects, wanderers, 4, false).map(func(n: Dictionary) -> String: return "%s %d" % [n.instrument, n.row])
+	next.sort()
+	check(next == ["chime 1", "drum 5"], "a wanderer sounds where it stands, got %s" % [next])
+
+	check(is_equal_approx(music.pitch(8), 1.0), "the last row plays the instrument's own note")
+	check(is_equal_approx(music.pitch(0), pow(2.0, 19.0 / 12.0)), "the first row is a twelfth higher")
+	var rising := true
+	for row in range(8, 0, -1):
+		rising = rising and music.pitch(row - 1) > music.pitch(row)
+	check(rising, "each row nearer the first is higher")
+
+
+func _check_instrument_waves() -> void:
+	var music: GDScript = load("res://scripts/music.gd")
+	for kind: String in music.INSTRUMENTS:
+		var wave: AudioStreamWAV = music.make_wave(kind)
+		var loudest := 0
+		for i in range(0, wave.data.size(), 2):
+			loudest = maxi(loudest, absi(wave.data.decode_s16(i)))
+		check(loudest > 3000 and loudest < 32767, "the %s is audible and doesn't clip, peak %d" % [kind, loudest])
+
+
+func _check_music_toggle() -> void:
+	var game := await open_game()
+	check(not game.music_on and not game.music.highlight.visible, "music starts off")
+	toolbar_button(game, "Music").pressed.emit()
+	await frames(3)
+	check(game.music_on and game.music.highlight.visible, "the Music button starts the tune and shows the playhead")
+	var first: int = game.music.column
+	game.music.wait = 0.0
+	await frames(1)
+	check(game.music.column == (first + 1) % 9, "the playhead moves on a column")
+	check(game.music.players.all(func(p: AudioStreamPlayer) -> bool: return p.bus == "Master"), "the tune goes through the bus Sound mutes")
+	await close_game(game)
+	game = await open_game(false)
+	check(game.music_on, "music stays on after a reload")
+	game.toggle_music()
+	check(not game.music.highlight.visible, "turning music off hides the playhead")
+	await close_game(game)
+
+
+func _check_drawing_instrument() -> void:
+	var game := await open_game()
+	game.save_drawing("", blank_drawing(), {"sound": "drum"})
+	var id: String = game.selected
+	var items := items_script()
+	check(items.instrument(id) == "drum", "a drawing plays the instrument picked for it")
+	game.open_drawing()
+	check(game.hud.draw_panel.sound_buttons.drum.button_pressed, "editing it shows its instrument")
+	game.hud.draw_panel.sound_buttons.chime.button_pressed = true
+	game.hud.draw_panel._save()
+	check(items.instrument(id) == "chime" and not items.info(id).has("sound"), "chime is the default, so it isn't stored")
+	game.open_drawing()
+	game.hud.draw_panel.visible = false
+	check(game.hud.draw_panel.sound_buttons.chime.button_pressed, "a drawing with no instrument shows Chime")
 	await close_game(game)

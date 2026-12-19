@@ -47,6 +47,14 @@ Press **Draw**, paint on the 32 x 32 grid and press **Save**. Your drawing appea
 
 Before saving, tick what it does: **Hops**, **Floats**, **Glows** (at sunset and night) or **Wanders** (to a free tile next door and back). Tick as many as you like. A wandering drawing is always saved on the tile you put it on.
 
+## The island plays a tune
+
+Press **Music**. A playhead sweeps the island one column at a time, and everything it passes sounds: its row sets the note, and its kind sets the instrument. Trees and bushes are a soft bass, flowers, mushrooms and boba chime, animals and rocks drum, and lamps, screens and the cottage hold a pad at night. Fences, benches, paths and ponds are quiet. Move things around and the tune changes. It plays slower and softer at night.
+
+Pick an instrument for each drawing in the drawing panel. **Sound** turns the music off too.
+
+To retune it, change `SCALE`, `STEP` or `INSTRUMENTS` at the top of `scripts/music.gd`, or an item's `"sound"` in `LIST`.
+
 ## Add your own decoration
 
 In `scripts/items.gd`:
@@ -85,6 +93,7 @@ It prints `FAILURES: 0` and exits with 0 when everything passes. It uses its own
 - `scripts/main.gd`: the island, placing, saving, camera, time of day
 - `scripts/hud.gd`: buttons and menus
 - `scripts/sparkles.gd`: stars and hearts in the sky
+- `scripts/music.gd`: the island's tune and its instruments
 - `shaders/pixelate.gdshader`: the pixel-art look (change `block` and `ink`)
 - `tools/make_font.py`: draws the pixel font in `fonts/`
 
