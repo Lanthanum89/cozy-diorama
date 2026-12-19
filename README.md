@@ -4,6 +4,12 @@ A tiny, relaxing pixel-art diorama maker with an anime geek-girl look. No goals,
 
 Made with Godot 4.7. All the art and the sound are generated in code.
 
+![The starter island by day](docs/screenshots/day.png)
+
+| At night, with glowing drawings and the music playhead | Drawing your own item |
+| --- | --- |
+| ![The island at night with three glowing ghosts floating over it](docs/screenshots/night.png) | ![The drawing panel with a ghost being drawn](docs/screenshots/draw.png) |
+
 ## Play
 
 Open Godot, choose **Import**, pick `project.godot` in this folder, then press **F5**.
