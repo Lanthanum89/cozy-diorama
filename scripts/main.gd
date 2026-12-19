@@ -20,6 +20,7 @@ const TIMES := [
 ]
 
 const MAX_DRAWINGS := 20
+const REMOVE_HINT := "Tap things to remove them. Press Remove again to stop"
 const SAVE_VERSION := 1
 var save_path := "user://diorama.json"
 var drawings_path := "user://drawings.json"
@@ -586,6 +587,8 @@ func toggle_eraser() -> void:
 	erasing = not erasing
 	_rebuild_ghost()
 	hud.refresh()
+	if erasing:
+		hud.toast(REMOVE_HINT)
 
 
 func rotate_item() -> void:
