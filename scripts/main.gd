@@ -26,6 +26,7 @@ const ZOOM_MAX := 18.0
 const ZOOM_DEFAULT := 13.5
 const ZOOM_STEP := 1.12  # each wheel notch or key press, so steps feel the same close in and far out
 const V_OFFSET := -1.3  # at the default zoom; leaves room for the toolbar
+const REMOVE_HINT := "Tap things to remove them. Press Remove again to stop"
 const SAVE_VERSION := 1
 var save_path := "user://diorama.json"
 var drawings_path := "user://drawings.json"
@@ -511,18 +512,29 @@ func open_drawing() -> void:
 
 ## behaviours: which of Items.BEHAVIOURS are ticked, such as {"floats": true}, and
 ## the drawing's instrument, such as {"sound": "drum"}.
-func save_drawing(id: String, pixels: Array, behaviours := {}) -> void:
+## The first free "Art N", for a new drawing.
+func next_art_name() -> String:
+	var number := 1
+	while Items.custom.any(func(d: Dictionary) -> bool: return d.name == "Art %d" % number):
+		number += 1
+	return "Art %d" % number
+
+
+## name: what the player typed, already trimmed. Empty keeps the old name,
+## or picks "Art N" for a new drawing. Duplicate names are fine: drawings go by id.
+func save_drawing(id: String, pixels: Array, behaviours := {}, name := "") -> void:
 	if id.is_empty():
 		if Items.custom.size() >= MAX_DRAWINGS:
 			# Reopen the panel with the drawing still on it, rather than losing it.
 			hud.draw_panel.refuse("Your art shelf is full (20). Delete one first")
 			return
-		var number := 1
-		while Items.custom.any(func(d: Dictionary) -> bool: return d.name == "Art %d" % number):
-			number += 1
-		id = "custom_%d_%d" % [int(Time.get_unix_time_from_system()), number]
-		Items.custom.append({"id": id, "name": "Art %d" % number, "layer": "object", "pixels": pixels})
+		id = "custom_%d_%d" % [int(Time.get_unix_time_from_system()), Items.custom.size() + 1]
+		while Items.info(id).has("pixels"):
+			id += "_"
+		Items.custom.append({"id": id, "name": next_art_name(), "layer": "object", "pixels": pixels})
 	var drawing := Items.info(id)  # the same dictionary that is in the list
+	if not name.is_empty():
+		drawing.name = name
 	drawing.pixels = pixels
 	for what: String in Items.BEHAVIOURS:
 		if Items.ticked(behaviours, what):
@@ -594,6 +606,8 @@ func toggle_eraser() -> void:
 	erasing = not erasing
 	_rebuild_ghost()
 	hud.refresh()
+	if erasing:
+		hud.toast(REMOVE_HINT)
 
 
 func rotate_item() -> void:

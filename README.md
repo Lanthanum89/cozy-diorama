@@ -16,7 +16,7 @@ Open Godot, choose **Import**, pick `project.godot` in this folder, then press *
 
 ## Android tablet
 
-Tap to place, drag to paint, pinch to zoom (towards your fingers), and slide two fingers to move the view once zoomed in. Swipe the sky or twist two fingers to turn. Use the Eraser and Turn buttons in place of right-click and Q / E.
+Tap to place, drag to paint, pinch to zoom towards your fingers, and slide two fingers to move the view once zoomed in. Swipe the sky or twist two fingers to turn. Use the Remove and Turn buttons in place of right-click and Q / E.
 
 To rebuild the APK (needs Godot's Android export templates, Java 17 and the Android SDK):
 
@@ -37,7 +37,7 @@ flatpak run org.godotengine.Godot --headless --path . --export-debug Android bui
 | Turn the view | Right-drag | Q / E |
 | Reset the view | | 0 |
 | Rotate the item | | R |
-| Eraser | | X |
+| Remove | | X |
 | Undo | | Z |
 | Time of day | | T |
 | Draw / My art | | D / M |
