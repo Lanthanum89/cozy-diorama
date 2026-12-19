@@ -3,25 +3,30 @@ extends RefCounted
 ## To add your own: add a line to LIST, then a matching branch in build().
 
 # "ground" items are flat tiles; "object" items can sit on top of them.
+# Optional keys, left out when the default is right:
+#   "hops": true          it breathes and hops now and then
+#   "paints": true        dragging lays a trail of it (ground tiles always do)
+#   "thumb_y": 0.32       how high the shelf picture looks (0.0 for ground tiles)
+#   "thumb_size": 1.05    how much the shelf picture shows (1.55 for ground tiles)
 const LIST := [
-	{"id": "tree", "name": "Tree", "layer": "object"},
-	{"id": "blossom", "name": "Blossom", "layer": "object"},
-	{"id": "pine", "name": "Pine", "layer": "object"},
+	{"id": "tree", "name": "Tree", "layer": "object", "thumb_y": 0.62, "thumb_size": 1.55},
+	{"id": "blossom", "name": "Blossom", "layer": "object", "thumb_y": 0.62, "thumb_size": 1.55},
+	{"id": "pine", "name": "Pine", "layer": "object", "thumb_y": 0.62, "thumb_size": 1.55},
 	{"id": "bush", "name": "Bush", "layer": "object"},
 	{"id": "flowers", "name": "Flowers", "layer": "object"},
 	{"id": "mushroom", "name": "Mushroom", "layer": "object"},
 	{"id": "rock", "name": "Rocks", "layer": "object"},
-	{"id": "house", "name": "Cottage", "layer": "object"},
-	{"id": "fence", "name": "Fence", "layer": "object"},
+	{"id": "house", "name": "Cottage", "layer": "object", "thumb_y": 0.62, "thumb_size": 1.55},
+	{"id": "fence", "name": "Fence", "layer": "object", "paints": true},
 	{"id": "bench", "name": "Bench", "layer": "object"},
-	{"id": "lamp", "name": "Lamp", "layer": "object"},
-	{"id": "cat", "name": "Kitty", "layer": "object"},
-	{"id": "bunny", "name": "Bunny", "layer": "object"},
-	{"id": "duck", "name": "Ducky", "layer": "object"},
-	{"id": "girl", "name": "Gamer", "layer": "object"},
-	{"id": "computer", "name": "PC", "layer": "object"},
-	{"id": "arcade", "name": "Arcade", "layer": "object"},
-	{"id": "boba", "name": "Boba", "layer": "object"},
+	{"id": "lamp", "name": "Lamp", "layer": "object", "thumb_y": 0.62, "thumb_size": 1.55},
+	{"id": "cat", "name": "Kitty", "layer": "object", "hops": true},
+	{"id": "bunny", "name": "Bunny", "layer": "object", "hops": true},
+	{"id": "duck", "name": "Ducky", "layer": "object", "hops": true},
+	{"id": "girl", "name": "Gamer", "layer": "object", "hops": true, "thumb_y": 0.47},
+	{"id": "computer", "name": "PC", "layer": "object", "thumb_y": 0.47},
+	{"id": "arcade", "name": "Arcade", "layer": "object", "thumb_y": 0.62, "thumb_size": 1.55},
+	{"id": "boba", "name": "Boba", "layer": "object", "thumb_y": 0.47},
 	{"id": "path", "name": "Path", "layer": "ground"},
 	{"id": "water", "name": "Pond", "layer": "ground"},
 ]
@@ -53,6 +58,16 @@ static func info(id: String) -> Dictionary:
 		if item.id == id:
 			return item
 	return {}
+
+
+## Does dragging lay a trail of this item, like a path or a fence?
+static func paints(id: String) -> bool:
+	var item := info(id)
+	return item.get("layer") == "ground" or item.get("paints", false)
+
+
+static func hops(id: String) -> bool:
+	return info(id).get("hops", false)
 
 
 static func material(color: Color) -> StandardMaterial3D:

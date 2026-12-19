@@ -33,6 +33,7 @@ func run() -> void:
 	await _check_clear_asks_twice()
 	await _check_drawing_undo()
 	await _check_sound_toggle()
+	_check_item_keys()
 	print("FAILURES: %d" % failures)
 	quit(1 if failures else 0)
 
@@ -430,3 +431,18 @@ func _check_sound_toggle() -> void:
 	check(not game.sound_on and AudioServer.is_bus_mute(0), "sound stays off after a reload")
 	game.toggle_sound()
 	await close_game(game)
+
+
+## What hops and what paints by dragging is set on the LIST entries.
+func _check_item_keys() -> void:
+	var items := items_script()
+	var hopping: Array = []
+	var painting: Array = []
+	for item: Dictionary in items.LIST:
+		if items.hops(item.id):
+			hopping.append(item.id)
+		if items.paints(item.id):
+			painting.append(item.id)
+	check(hopping == ["cat", "bunny", "duck", "girl"], "the animals and the gamer hop, got %s" % [hopping])
+	check(painting == ["fence", "path", "water"], "fences, paths and ponds paint by dragging, got %s" % [painting])
+	check(not items.hops("no_such_item") and not items.paints("no_such_item"), "an unknown id neither hops nor paints")

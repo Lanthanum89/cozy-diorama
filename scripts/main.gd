@@ -8,7 +8,6 @@ const Pixelate = preload("res://shaders/pixelate.gdshader")
 
 const GRID := 9
 const HALF := 4
-const ANIMALS := ["cat", "bunny", "duck", "girl"]
 
 const TIMES := [
 	{"name": "Day", "top": Color("c9b3ff"), "bottom": Color("ffd1ea"), "sun": Color("fff0f4"),
@@ -671,7 +670,7 @@ func _unhandled_input(event: InputEvent) -> void:
 		elif painting:
 			# Drag to paint paths, ponds and fences, or to erase a trail.
 			var cell := cell_at(event.position)
-			if erasing or Items.info(selected).layer == "ground" or selected == "fence":
+			if erasing or Items.paints(selected):
 				if in_grid(tap_cell) and cell != tap_cell:
 					_use_tool(tap_cell)
 					drag_cell = tap_cell
@@ -742,7 +741,7 @@ func _move_cursor(direction: Vector3) -> void:
 	key_cell = (key_cell + step).clamp(Vector2i.ZERO, Vector2i(GRID - 1, GRID - 1))
 	# Holding Space paints a trail, like dragging the mouse. Pushing against
 	# the edge stays on the same cell, so don't use the tool on it again.
-	if key_cell != before and Input.is_key_pressed(KEY_SPACE) and (erasing or Items.info(selected).layer == "ground" or selected == "fence"):
+	if key_cell != before and Input.is_key_pressed(KEY_SPACE) and (erasing or Items.paints(selected)):
 		_use_tool(key_cell)
 
 
@@ -789,7 +788,7 @@ func _process(delta: float) -> void:
 
 	# Animals breathe and hop now and then.
 	for cell: Vector2i in placed.object:
-		if placed.object[cell].id in ANIMALS:
+		if Items.hops(placed.object[cell].id):
 			var animal: Node3D = nodes.object[cell]
 			var hop := maxf(0.0, sin(clock * 2.2 + cell.x * 1.7 + cell.y * 2.9) - 0.85)
 			var base := 0.035 if placed.ground.has(cell) else 0.0

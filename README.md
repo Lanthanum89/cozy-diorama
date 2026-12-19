@@ -61,6 +61,14 @@ In `scripts/items.gd`:
 
 It shows up on the shelf with its own picture. The shelf fits 10 items per row.
 
+The line in `LIST` can also say how the item behaves. Leave a key out to get the usual:
+
+- `"hops": true` makes it breathe and hop now and then, like the animals.
+- `"paints": true` lets a drag lay a trail of it, like the fence. Paths and ponds always do.
+- `"thumb_y"` and `"thumb_size"` frame its shelf picture. A tall item such as a tree uses `"thumb_y": 0.62, "thumb_size": 1.55`.
+
+For example, a hopping snowman: `{"id": "snowman", "name": "Snowman", "layer": "object", "hops": true},`
+
 ## Test
 
 ```bash

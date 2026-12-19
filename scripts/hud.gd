@@ -261,13 +261,13 @@ func _thumbnail(owner_button: Button, id: String) -> Texture2D:
 	for light in model.find_children("*", "OmniLight3D", true, false):
 		light.remove_from_group("night_light")
 
-	var flat: bool = Items.info(id).layer == "ground"
-	var tall := id in ["tree", "blossom", "pine", "lamp", "house", "arcade"]
-	var art := id.begins_with("custom_")
-	var target := Vector3(0, 0.48 if art else 0.62 if tall else (0.0 if flat else (0.47 if id in ["girl", "computer", "boba"] else 0.32)), 0)
+	# Drawings are all framed alike; built-in items can say how in LIST.
+	var item := {"thumb_y": 0.48, "thumb_size": 1.15} if id.begins_with("custom_") else Items.info(id)
+	var flat: bool = item.get("layer") == "ground"
+	var target := Vector3(0, item.get("thumb_y", 0.0 if flat else 0.32), 0)
 	var camera := Camera3D.new()
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
-	camera.size = 1.55 if tall or flat else 1.15 if art else 1.05
+	camera.size = item.get("thumb_size", 1.55 if flat else 1.05)
 	view.add_child(camera)
 	camera.look_at_from_position(target + Vector3(0, 2.2, 3), target)
 
