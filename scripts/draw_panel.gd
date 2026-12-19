@@ -9,6 +9,11 @@ const Items = preload("res://scripts/items.gd")
 const SIZE := 32
 const NAME_MAX := 16  # fits under a shelf thumbnail
 const CELL := 12
+const CHIP := Color("e9dcff")  # behaviour and instrument choices: soft lilac
+const CHIP_ON := Color("bfa2ff")
+const SAVE := Color("ff6f91")  # the main button: filled pink
+const SAVE_EDGE := Color("a0285a")
+const INK := Color("4b2a66")
 const COLOURS := ["3d2352", "fffdf8", "ff6f91", "ffa6d5", "f56cb4", "bfa2ff",
 	"8fd8ff", "9be3d0", "6cc4c0", "ffe083", "ffb468", "ffdfcc", "d99ab8", "8a5a6e"]
 
@@ -17,6 +22,7 @@ var pixels: Array = []  # SIZE * SIZE hex colours, "" where empty
 var colour: String = COLOURS[0]
 var canvas: Control
 var delete_button: Button
+var save_button: Button
 var heading: Label
 var name_box: LineEdit
 var name_for_new := func() -> String: return "Art"  # set by the HUD to the next "Art N"
@@ -105,30 +111,39 @@ func _ready() -> void:
 	lively.alignment = BoxContainer.ALIGNMENT_CENTER
 	lively.add_theme_constant_override("separation", 10)
 	column.add_child(lively)
+	_row_label(lively, "It can:")
 	for what: String in Items.BEHAVIOURS:
 		var toggle := _button(lively, Items.BEHAVIOURS[what], func() -> void: pass)
 		toggle.toggle_mode = true
+		_make_chip(toggle)
 		behaviour_buttons[what] = toggle
 
 	var tune := HBoxContainer.new()
 	tune.alignment = BoxContainer.ALIGNMENT_CENTER
 	tune.add_theme_constant_override("separation", 10)
 	column.add_child(tune)
-	var sound_label := Label.new()
-	sound_label.text = "Music:"
-	tune.add_child(sound_label)
+	_row_label(tune, "Music:")
 	var sound_group := ButtonGroup.new()
 	for kind: String in Items.SOUNDS:
 		var choice := _button(tune, Items.SOUNDS[kind], func() -> void: pass)
 		choice.toggle_mode = true
 		choice.button_group = sound_group
+		_make_chip(choice)
 		sound_buttons[kind] = choice
+
+	var gap := Control.new()  # sets the actions apart from the choices
+	gap.custom_minimum_size.y = 6
+	column.add_child(gap)
 
 	var row := HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	row.add_theme_constant_override("separation", 10)
 	column.add_child(row)
-	_button(row, "Save", _save)
+	save_button = _button(row, "Save", _save)
+	for state: String in ["normal", "hover", "pressed", "hover_pressed"]:
+		save_button.add_theme_stylebox_override(state, _box(SAVE.lightened(0.15) if state == "hover" else SAVE, SAVE_EDGE, 3, 3))
+	for state: String in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color"]:
+		save_button.add_theme_color_override(state, Color.WHITE)
 	_button(row, "New", func() -> void: open("", [], {}))
 	_button(row, "Undo", undo)
 	_button(row, "Wipe", func() -> void:
@@ -137,6 +152,33 @@ func _ready() -> void:
 		_drop_if_unchanged())
 	delete_button = _button(row, "Delete", _delete)
 	_button(row, "Close", func() -> void: visible = false)
+
+
+## A choice rather than an action: a soft lilac chip, darker when picked.
+func _make_chip(b: Button) -> void:
+	b.add_theme_stylebox_override("normal", _box(CHIP, CHIP_ON, 2, 0))
+	b.add_theme_stylebox_override("hover", _box(CHIP.lightened(0.4), CHIP_ON, 2, 0))
+	b.add_theme_stylebox_override("pressed", _box(CHIP_ON, INK, 2, 0))
+	b.add_theme_stylebox_override("hover_pressed", _box(CHIP_ON, INK, 2, 0))
+
+
+func _row_label(parent: Control, text: String) -> void:
+	var label := Label.new()
+	label.text = text
+	parent.add_child(label)
+
+
+func _box(bg: Color, edge: Color, border: int, shadow: int) -> StyleBoxFlat:
+	var box := StyleBoxFlat.new()
+	box.bg_color = bg
+	box.anti_aliasing = false
+	box.set_content_margin_all(8)
+	box.border_color = edge
+	box.set_border_width_all(border)
+	box.shadow_color = Color(INK, 0.55)
+	box.shadow_size = 1 if shadow > 0 else 0
+	box.shadow_offset = Vector2(shadow, shadow)
+	return box
 
 
 func _button(parent: Control, text: String, action: Callable) -> Button:

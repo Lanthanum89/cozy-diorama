@@ -8,6 +8,7 @@ const PANEL := Color("fff0fa")
 const ACCENT := Color("ff9fd2")
 const TEXT := Color("4b2a66")
 const EDGE := Color("7a4a9e")
+const REMOVE_RED := Color("e8506a")
 const PIXEL_FONT = preload("res://fonts/pixel.fnt")
 
 var game: Node3D
@@ -63,7 +64,7 @@ func _build_help(root: Control) -> void:
 		"Q E      turn view",
 		"0        reset view",
 		"R        rotate item",
-		"X        eraser",
+		"X        remove things",
 		"Z        undo",
 		"T        time of day",
 		"D        draw",
@@ -159,8 +160,13 @@ func _build_toolbar(root: Control) -> void:
 	_button(row, "< Turn", func() -> void: game.turn_view(-1), "Turn the view (Q)")
 	_button(row, "Turn >", func() -> void: game.turn_view(1), "Turn the view (E)")
 	_button(row, "Rotate", func() -> void: game.rotate_item(), "Rotate before placing (R)")
-	eraser_button = _button(row, "Eraser", func() -> void: game.toggle_eraser(), "Remove things (X, or right-click)")
+	eraser_button = _button(row, "Remove", func() -> void: game.toggle_eraser(), "Remove things (X, or right-click)")
 	eraser_button.toggle_mode = true
+	# Red while on, since a tablet has no red cursor to show the mode.
+	eraser_button.add_theme_stylebox_override("pressed", _style(REMOVE_RED, TEXT, 0))
+	eraser_button.add_theme_stylebox_override("hover_pressed", _style(REMOVE_RED, TEXT, 0))
+	eraser_button.add_theme_color_override("font_pressed_color", Color.WHITE)
+	eraser_button.add_theme_color_override("font_hover_pressed_color", Color.WHITE)
 	_button(row, "Undo", func() -> void: game.undo(), "Undo (Z)")
 	time_button = _button(row, "Day", func() -> void: game.next_time(), "Change time of day (T)")
 	time_button.custom_minimum_size.x = 90
