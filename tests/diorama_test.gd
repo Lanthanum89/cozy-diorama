@@ -40,6 +40,7 @@ func run() -> void:
 	_check_instrument_waves()
 	await _check_music_toggle()
 	await _check_drawing_instrument()
+	await _check_drawing_panel_looks()
 	await _check_remove_button()
 	print("FAILURES: %d" % failures)
 	quit(1 if failures else 0)
@@ -632,6 +633,21 @@ func _check_drawing_instrument() -> void:
 	game.open_drawing()
 	game.hud.draw_panel.visible = false
 	check(game.hud.draw_panel.sound_buttons.chime.button_pressed, "a drawing with no instrument shows Chime")
+	await close_game(game)
+
+
+## Save is the main button; the behaviour and instrument choices look like chips, not actions.
+func _check_drawing_panel_looks() -> void:
+	var game := await open_game()
+	var panel: Control = game.hud.draw_panel
+	var save: Button = panel.save_button
+	check(save.text == "Save" and save.get_index() == 0, "Save comes first in its row")
+	check(save.get_theme_stylebox("normal").bg_color == panel.SAVE, "Save is filled pink")
+	var chip: Button = panel.sound_buttons.drum
+	check(chip.get_theme_stylebox("normal").bg_color == panel.CHIP, "instruments look like chips")
+	check(panel.behaviour_buttons.hops.get_theme_stylebox("normal").bg_color == panel.CHIP, "behaviours look like chips")
+	var first: Node = panel.behaviour_buttons.hops.get_parent().get_child(0)
+	check(first is Label and first.text == "It can:", "the behaviour row starts with a label")
 	await close_game(game)
 
 
