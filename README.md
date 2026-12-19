@@ -37,7 +37,7 @@ flatpak run org.godotengine.Godot --headless --path . --export-debug Android bui
 | Photo | | P |
 | Show this list | | H |
 
-While drawing: arrows move, Space paints, Delete rubs out, , and . change colour, Enter saves, Esc closes.
+While drawing: arrows move, Space paints, Delete rubs out, , and . change colour, Z undoes, Enter saves, Esc closes.
 
 Your island saves automatically.
 

@@ -21,6 +21,7 @@ var last := Vector2i(-1, -1)
 var cursor := Vector2i(16, 16)
 var keys := false  # show the keyboard cursor
 var paint_buttons: Array[Button] = []
+var undo_steps: Array = []  # the canvas before each stroke, newest last
 
 
 func _ready() -> void:
@@ -87,7 +88,11 @@ func _ready() -> void:
 	column.add_child(row)
 	_button(row, "Save", _save)
 	_button(row, "New", func() -> void: open("", []))
-	_button(row, "Wipe", func() -> void: _fill([]))
+	_button(row, "Undo", undo)
+	_button(row, "Wipe", func() -> void:
+		_snapshot()
+		_fill([])
+		_drop_if_unchanged())
 	delete_button = _button(row, "Delete", _delete)
 	_button(row, "Close", func() -> void: visible = false)
 
@@ -106,6 +111,7 @@ func open(id: String, drawing: Array) -> void:
 	heading.text = "Edit your item" if id else "Draw a new item"
 	delete_button.visible = not id.is_empty()
 	delete_button.text = "Delete"
+	undo_steps.clear()
 	_fill(drawing)
 	visible = true
 
@@ -130,7 +136,11 @@ func _draw_canvas() -> void:
 
 ## Arrows move, Space paints, Delete rubs out, comma and full stop change colour.
 func _unhandled_key_input(event: InputEvent) -> void:
-	if not visible or not event.pressed:
+	if not visible:
+		return
+	if not event.pressed:
+		if event.keycode == KEY_SPACE:
+			_drop_if_unchanged()  # the end of a Space stroke
 		return
 	var move := Vector2i.ZERO
 	match event.keycode:
@@ -138,8 +148,9 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		KEY_RIGHT: move = Vector2i.RIGHT
 		KEY_UP: move = Vector2i.UP
 		KEY_DOWN: move = Vector2i.DOWN
-		KEY_SPACE: _dab(colour)
-		KEY_DELETE, KEY_BACKSPACE: _dab("")
+		KEY_SPACE: _key_dab(event, colour)
+		KEY_DELETE, KEY_BACKSPACE: _key_dab(event, "")
+		KEY_Z: undo()
 		KEY_COMMA: _pick(-1)
 		KEY_PERIOD: _pick(1)
 		KEY_ENTER, KEY_KP_ENTER: _save()
@@ -152,6 +163,35 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			_dab(colour)
 		canvas.queue_redraw()
 	get_viewport().set_input_as_handled()
+
+
+## A fresh press is a new stroke. Holding Space and moving keeps adding to it.
+func _key_dab(event: InputEvent, hex: String) -> void:
+	if not event.echo:
+		_snapshot()
+	_dab(hex)
+	if hex.is_empty():
+		_drop_if_unchanged()
+
+
+func _snapshot() -> void:
+	undo_steps.append(pixels.duplicate())
+	if undo_steps.size() > 50:
+		undo_steps.pop_front()
+
+
+## A click that changed nothing shouldn't cost a press of Undo.
+func _drop_if_unchanged() -> void:
+	if not undo_steps.is_empty() and undo_steps.back() == pixels:
+		undo_steps.pop_back()
+
+
+func undo() -> void:
+	if undo_steps.is_empty():
+		heading.text = "Nothing to undo"
+		return
+	pixels = undo_steps.pop_back()
+	canvas.queue_redraw()
 
 
 func _dab(hex: String) -> void:
@@ -171,7 +211,10 @@ func _canvas_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton and event.button_index == MOUSE_BUTTON_LEFT:
 		last = Vector2i(-1, -1)
 		if event.pressed:
+			_snapshot()
 			_paint(event.position)
+		else:
+			_drop_if_unchanged()
 	elif event is InputEventMouseMotion and event.button_mask & MOUSE_BUTTON_MASK_LEFT:
 		_paint(event.position)
 
