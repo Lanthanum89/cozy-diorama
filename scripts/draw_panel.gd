@@ -1,7 +1,7 @@
 extends ColorRect
 ## Draw your own decoration: paint 32 x 32 pixels, save, then place it.
 
-signal saved(id: String, pixels: Array)
+signal saved(id: String, pixels: Array, behaviours: Dictionary)
 signal deleted(id: String)
 
 const Items = preload("res://scripts/items.gd")
@@ -22,6 +22,7 @@ var cursor := Vector2i(16, 16)
 var keys := false  # show the keyboard cursor
 var paint_buttons: Array[Button] = []
 var undo_steps: Array = []  # the canvas before each stroke, newest last
+var behaviour_buttons := {}  # "hops" and so on -> its toggle button
 
 
 func _ready() -> void:
@@ -82,12 +83,21 @@ func _ready() -> void:
 		paints.add_child(b)
 		paint_buttons.append(b)
 
+	var lively := HBoxContainer.new()
+	lively.alignment = BoxContainer.ALIGNMENT_CENTER
+	lively.add_theme_constant_override("separation", 10)
+	column.add_child(lively)
+	for what: String in Items.BEHAVIOURS:
+		var toggle := _button(lively, Items.BEHAVIOURS[what], func() -> void: pass)
+		toggle.toggle_mode = true
+		behaviour_buttons[what] = toggle
+
 	var row := HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	row.add_theme_constant_override("separation", 10)
 	column.add_child(row)
 	_button(row, "Save", _save)
-	_button(row, "New", func() -> void: open("", []))
+	_button(row, "New", func() -> void: open("", [], {}))
 	_button(row, "Undo", undo)
 	_button(row, "Wipe", func() -> void:
 		_snapshot()
@@ -106,12 +116,15 @@ func _button(parent: Control, text: String, action: Callable) -> Button:
 	return b
 
 
-func open(id: String, drawing: Array) -> void:
+## behaviours: the drawing's entry, or anything else holding "hops": true and so on.
+func open(id: String, drawing: Array, behaviours: Dictionary) -> void:
 	editing = id
 	heading.text = "Edit your item" if id else "Draw a new item"
 	delete_button.visible = not id.is_empty()
 	delete_button.text = "Delete"
 	undo_steps.clear()
+	for what: String in behaviour_buttons:
+		behaviour_buttons[what].button_pressed = Items.ticked(behaviours, what)
 	_fill(drawing)
 	visible = true
 
@@ -237,7 +250,11 @@ func _save() -> void:
 		heading.text = "Draw something first!"
 		return
 	visible = false
-	saved.emit(editing, pixels.duplicate())
+	var ticked := {}
+	for what: String in behaviour_buttons:
+		if behaviour_buttons[what].button_pressed:
+			ticked[what] = true
+	saved.emit(editing, pixels.duplicate(), ticked)
 
 
 ## The game couldn't keep the drawing: show the panel again, pixels intact.

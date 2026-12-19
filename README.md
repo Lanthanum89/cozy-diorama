@@ -45,6 +45,8 @@ Your island saves automatically.
 
 Press **Draw**, paint on the 32 x 32 grid and press **Save**. Your drawing appears under **My art**. Select it and press **Draw** again to edit or delete it.
 
+Before saving, tick what it does: **Hops**, **Floats**, **Glows** (at sunset and night) or **Wanders** (to a free tile next door and back). Tick as many as you like. A wandering drawing is always saved on the tile you put it on.
+
 ## Add your own decoration
 
 In `scripts/items.gd`:
