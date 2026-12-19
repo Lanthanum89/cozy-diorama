@@ -40,6 +40,7 @@ func run() -> void:
 	_check_instrument_waves()
 	await _check_music_toggle()
 	await _check_drawing_instrument()
+	await _check_zoom()
 	print("FAILURES: %d" % failures)
 	quit(1 if failures else 0)
 
@@ -631,4 +632,39 @@ func _check_drawing_instrument() -> void:
 	game.open_drawing()
 	game.hud.draw_panel.visible = false
 	check(game.hud.draw_panel.sound_buttons.chime.button_pressed, "a drawing with no instrument shows Chime")
+	await close_game(game)
+
+
+## Zoom goes closer than before, in even steps, towards the pointer, and never off the island.
+func _check_zoom() -> void:
+	var game := await open_game()
+	var start: float = game.zoom
+	game.zoom_to(start / game.ZOOM_STEP)
+	check(is_equal_approx(game.zoom, start / game.ZOOM_STEP), "a zoom step is proportional")
+	game.zoom_to(0.1)
+	check(game.zoom == game.ZOOM_MIN and game.ZOOM_MIN <= 3.0, "zoom goes in to the closest limit, 3 or closer")
+	game.zoom_to(100.0)
+	check(game.zoom == game.ZOOM_MAX, "zoom stops at the furthest limit")
+	check(game.focus == Vector3.ZERO, "zoomed out, the island stays centred")
+	game.zoom = game.ZOOM_DEFAULT
+	game.camera.size = game.ZOOM_DEFAULT
+	await frames(2)
+	# Zoom in towards the far right of the screen: the view should move right.
+	var right := game.get_viewport().get_visible_rect().size * Vector2(0.9, 0.5)
+	var before: Variant = game.ground_at(right)
+	game.zoom_to(game.ZOOM_MIN, right)
+	game.camera.size = game.zoom
+	game.pivot.position = game.focus
+	game.camera.v_offset = game.V_OFFSET * game.camera.size / game.ZOOM_DEFAULT
+	var after: Variant = game.ground_at(right)
+	check(game.focus != Vector3.ZERO, "zooming at the pointer moves the view towards it")
+	check(before.distance_to(after) < 0.6, "the ground under the pointer stays put")
+	var reach: float = game.HALF
+	check(absf(game.focus.x) <= reach and absf(game.focus.z) <= reach, "the view stays over the island")
+	game.pan(Vector2(1000, 400), Vector2(0, 400))
+	check(absf(game.focus.x) <= reach and absf(game.focus.z) <= reach, "panning stops at the island's edge")
+	key(KEY_0, true)
+	await frames(1)
+	key(KEY_0, false)
+	check(game.focus == Vector3.ZERO and game.zoom == game.ZOOM_DEFAULT, "0 resets the zoom and the view")
 	await close_game(game)

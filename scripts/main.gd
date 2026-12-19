@@ -20,6 +20,12 @@ const TIMES := [
 ]
 
 const MAX_DRAWINGS := 20
+# Zoom is the orthographic camera size: smaller is closer.
+const ZOOM_MIN := 3.0
+const ZOOM_MAX := 18.0
+const ZOOM_DEFAULT := 13.5
+const ZOOM_STEP := 1.12  # each wheel notch or key press, so steps feel the same close in and far out
+const V_OFFSET := -1.3  # at the default zoom; leaves room for the toolbar
 const SAVE_VERSION := 1
 var save_path := "user://diorama.json"
 var drawings_path := "user://drawings.json"
@@ -54,7 +60,9 @@ var fireflies: Node3D
 var pop: AudioStreamPlayer
 
 var yaw := PI / 4.0
-var zoom := 13.5
+var zoom := ZOOM_DEFAULT
+var focus := Vector3.ZERO  # where the view is centred on the ground, once zoomed in
+var middle_down := false
 var hover := Vector2i.ZERO
 var hovering := false
 var painting := false
@@ -151,7 +159,7 @@ func _build_camera() -> void:
 	# Looking down at roughly 35 degrees; the small y offset leaves room for the toolbar.
 	camera.position = Vector3(0, 14, 20)
 	camera.rotation = Vector3(-atan2(14.0, 20.0), 0, 0)
-	camera.v_offset = -1.3
+	camera.v_offset = V_OFFSET
 	pivot.add_child(camera)
 	pivot.rotation.y = yaw
 
@@ -668,11 +676,48 @@ func _rebuild_ghost() -> void:
 
 ## Which grid cell is under this screen position?
 func cell_at(screen: Vector2) -> Vector2i:
-	var hit: Variant = Plane(Vector3.UP, 0.0).intersects_ray(
-		camera.project_ray_origin(screen), camera.project_ray_normal(screen))
+	var hit: Variant = ground_at(screen)
 	if hit == null:
 		return Vector2i(-1, -1)
 	return Vector2i(roundi(hit.x) + HALF, roundi(hit.z) + HALF)
+
+
+## The point on the ground under this screen position, or null.
+func ground_at(screen: Vector2) -> Variant:
+	return Plane(Vector3.UP, 0.0).intersects_ray(
+		camera.project_ray_origin(screen), camera.project_ray_normal(screen))
+
+
+## Zooms to new_zoom, keeping the ground under the screen point where it is.
+## Without a point it zooms about the middle of the view.
+func zoom_to(new_zoom: float, screen: Variant = null) -> void:
+	new_zoom = clampf(new_zoom, ZOOM_MIN, ZOOM_MAX)
+	if screen is Vector2 and camera.size > 0.0:
+		# With the camera's offset scaled to its size, the picture grows and
+		# shrinks about the point straight ahead of the camera.
+		var ahead: Variant = Plane(Vector3.UP, 0.0).intersects_ray(
+			camera.global_position, -camera.global_basis.z)
+		var under: Variant = ground_at(screen)
+		if ahead != null and under != null:
+			focus = pivot.position + (under - ahead) * (1.0 - new_zoom / camera.size)
+	zoom = new_zoom
+	_keep_focus_on_island()
+
+
+## Moves the view so the ground under from ends up under to.
+func pan(from: Vector2, to: Vector2) -> void:
+	var a: Variant = ground_at(from)
+	var b: Variant = ground_at(to)
+	if a != null and b != null:
+		focus += a - b
+		_keep_focus_on_island()
+
+
+## At the default zoom or further out the island stays centred. Closer in,
+## the view can move further, until it reaches the island's edge.
+func _keep_focus_on_island() -> void:
+	var reach := HALF * clampf((ZOOM_DEFAULT - zoom) / (ZOOM_DEFAULT - ZOOM_MIN), 0.0, 1.0)
+	focus = Vector3(clampf(focus.x, -reach, reach), 0.0, clampf(focus.z, -reach, reach))
 
 
 ## Tracks fingers so two of them can pinch to zoom.
@@ -696,11 +741,21 @@ func _input(event: InputEvent) -> void:
 		touch = false  # a real mouse is back, so show the preview again
 	elif event is InputEventScreenDrag and fingers.has(event.index):
 		var before := _finger_line()
+		var mid_before := _finger_middle()
 		fingers[event.index] = event.position
 		var after := _finger_line()
 		if before.length() > 1.0 and after.length() > 1.0:
-			zoom = clampf(zoom * before.length() / after.length(), 7.0, 18.0)
+			# Pinch towards the middle of the fingers, and slide two fingers to move.
+			var mid_after := _finger_middle()
+			zoom_to(zoom * before.length() / after.length(), mid_after)
+			pan(mid_before, mid_after)
 			yaw += before.angle_to(after)  # twist two fingers to turn
+
+
+## Halfway between the two fingers.
+func _finger_middle() -> Vector2:
+	var points: Array = fingers.values()
+	return ((points[0] as Vector2) + (points[-1] as Vector2)) / 2.0
 
 
 ## The line from one finger to the other, or zero without exactly two.
@@ -744,13 +799,19 @@ func _unhandled_input(event: InputEvent) -> void:
 					if right_down and right_drag < 6.0:
 						erase(cell_at(event.position))
 					right_down = false
+			MOUSE_BUTTON_MIDDLE:
+				middle_down = event.pressed
 			MOUSE_BUTTON_WHEEL_UP:
-				zoom = maxf(7.0, zoom - 0.8)
+				if event.pressed:
+					zoom_to(zoom / ZOOM_STEP, event.position)
 			MOUSE_BUTTON_WHEEL_DOWN:
-				zoom = minf(18.0, zoom + 0.8)
+				if event.pressed:
+					zoom_to(zoom * ZOOM_STEP, event.position)
 	elif event is InputEventMouseMotion:
 		use_keys = false
-		if right_down:
+		if middle_down:
+			pan(event.position - event.relative, event.position)  # middle-drag moves the view
+		elif right_down:
 			right_drag += event.relative.length()
 			if right_drag >= 6.0:
 				yaw -= event.relative.x * 0.008
@@ -782,8 +843,8 @@ func _key(event: InputEventKey) -> void:
 		KEY_RIGHT: _move_cursor(Vector3.RIGHT)
 		KEY_UP: _move_cursor(Vector3.FORWARD)
 		KEY_DOWN: _move_cursor(Vector3.BACK)
-		KEY_EQUAL, KEY_PLUS, KEY_KP_ADD: zoom = maxf(7.0, zoom - 0.8)
-		KEY_MINUS, KEY_KP_SUBTRACT: zoom = minf(18.0, zoom + 0.8)
+		KEY_EQUAL, KEY_PLUS, KEY_KP_ADD: zoom_to(zoom / ZOOM_STEP, _key_point())
+		KEY_MINUS, KEY_KP_SUBTRACT: zoom_to(zoom * ZOOM_STEP, _key_point())
 	if event.echo:
 		return
 	match event.keycode:
@@ -798,7 +859,8 @@ func _key(event: InputEventKey) -> void:
 		KEY_COMMA: _cycle_item(-1)
 		KEY_PERIOD: _cycle_item(1)
 		KEY_0, KEY_KP_0:
-			zoom = 13.5
+			zoom = ZOOM_DEFAULT
+			focus = Vector3.ZERO
 			yaw = PI / 4.0
 		KEY_R: rotate_item()
 		KEY_Q: turn_view(-1)
@@ -810,6 +872,13 @@ func _key(event: InputEventKey) -> void:
 		KEY_D: open_drawing()
 		KEY_M: hud.show_drawings(not hud.art_grid.visible)
 		KEY_H: hud.toggle_help()
+
+
+## Keys zoom towards the keyboard cursor while it's in use, otherwise the middle.
+func _key_point() -> Variant:
+	if not use_keys:
+		return null
+	return camera.unproject_position(Vector3(key_cell.x - HALF, 0.0, key_cell.y - HALF))
 
 
 func _start_keys() -> void:
@@ -857,6 +926,8 @@ func _process(delta: float) -> void:
 	clock += delta
 	pivot.rotation.y = lerp_angle(pivot.rotation.y, yaw, minf(1.0, delta * 10.0))
 	camera.size = lerpf(camera.size, zoom, minf(1.0, delta * 10.0))
+	camera.v_offset = V_OFFSET * camera.size / ZOOM_DEFAULT  # so close-ups stay centred
+	pivot.position = pivot.position.lerp(focus, minf(1.0, delta * 10.0))
 
 	hover = cell_at(get_viewport().get_mouse_position())
 	hovering = in_grid(hover) and get_viewport().gui_get_hovered_control() == null
