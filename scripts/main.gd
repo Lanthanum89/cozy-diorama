@@ -4,6 +4,7 @@ extends Node3D
 const Items = preload("res://scripts/items.gd")
 const Hud = preload("res://scripts/hud.gd")
 const Sparkles = preload("res://scripts/sparkles.gd")
+const Music = preload("res://scripts/music.gd")
 const Pixelate = preload("res://shaders/pixelate.gdshader")
 
 const GRID := 9
@@ -31,6 +32,8 @@ var history: Array = []  # each entry is a list of changes that undo together
 var stroking := false  # a drag is going on, so its changes undo as one step
 var stroke: Array = []  # the history entry the current drag is filling
 var sound_on := true
+var music_on := false
+var music: Node3D
 var wanderers := {}  # home tile -> where a wandering thing is now, and its stroll
 
 var selected := "tree"
@@ -185,6 +188,10 @@ func _build_extras() -> void:
 		var fly := Items.ball(fireflies, 0.035, Vector3.ZERO, Color.WHITE)
 		fly.material_override = glow
 		fly.set_meta("home", Vector3(randf_range(-5, 5), randf_range(0.5, 2.2), randf_range(-5, 5)))
+
+	music = Music.new()
+	music.game = self
+	add_child(music)
 
 	pop = AudioStreamPlayer.new()
 	pop.stream = _make_pop()
@@ -390,7 +397,7 @@ func save_game() -> void:
 		for cell: Vector2i in placed[layer]:
 			var entry: Dictionary = placed[layer][cell]
 			list.append({"id": entry.id, "x": cell.x, "y": cell.y, "rot": entry.rot})
-	var text := JSON.stringify({"v": SAVE_VERSION, "time": time_index, "sound": sound_on, "items": list})
+	var text := JSON.stringify({"v": SAVE_VERSION, "time": time_index, "sound": sound_on, "music": music_on, "items": list})
 	if not _write_safely(save_path, text):
 		hud.toast("Couldn't save your island")
 
@@ -429,6 +436,7 @@ func load_game() -> bool:
 		return false
 	time_index = clampi(_number(data.get("time"), 0), 0, TIMES.size() - 1)
 	set_sound(data.get("sound") != false)
+	set_music(Items.ticked(data, "music"))
 	for item: Variant in data["items"]:
 		if not item is Dictionary:
 			continue
@@ -455,6 +463,8 @@ func load_drawings() -> void:
 			for what: String in Items.BEHAVIOURS:
 				if Items.ticked(d, what):
 					drawing[what] = true
+			if Items.SOUNDS.has(d.get("sound")):
+				drawing.sound = d.sound
 			Items.custom.append(drawing)
 
 
@@ -491,7 +501,8 @@ func open_drawing() -> void:
 		hud.draw_panel.open("", [], {})
 
 
-## behaviours: which of Items.BEHAVIOURS are ticked, such as {"floats": true}.
+## behaviours: which of Items.BEHAVIOURS are ticked, such as {"floats": true}, and
+## the drawing's instrument, such as {"sound": "drum"}.
 func save_drawing(id: String, pixels: Array, behaviours := {}) -> void:
 	if id.is_empty():
 		if Items.custom.size() >= MAX_DRAWINGS:
@@ -510,6 +521,10 @@ func save_drawing(id: String, pixels: Array, behaviours := {}) -> void:
 			drawing[what] = true
 		else:
 			drawing.erase(what)  # only ticked ones are stored, so old drawings look the same
+	if Items.SOUNDS.has(behaviours.get("sound")) and behaviours.sound != "chime":
+		drawing.sound = behaviours.sound
+	else:
+		drawing.erase("sound")  # chime, like a drawing from before there was music
 	for cell: Vector2i in placed.object.keys():
 		if placed.object[cell].id == id:
 			_set_cell("object", cell, placed.object[cell], false)
@@ -536,11 +551,14 @@ func take_photo() -> void:
 	cursor.visible = false
 	if ghost:
 		ghost.visible = false
+	var playhead_shown: bool = music.highlight.visible
+	music.highlight.visible = false
 	set_process(false)
 	await RenderingServer.frame_post_draw
 	await RenderingServer.frame_post_draw
 	var image := get_viewport().get_texture().get_image()
 	hud.visible = true
+	music.highlight.visible = playhead_shown
 	set_process(true)
 
 	var folder := OS.get_system_dir(OS.SYSTEM_DIR_PICTURES)
@@ -600,6 +618,17 @@ func set_sound(on: bool) -> void:
 	hud.refresh()
 
 
+func set_music(on: bool) -> void:
+	music_on = on
+	music.play(on)
+	hud.refresh()
+
+
+func toggle_music() -> void:
+	set_music(not music_on)
+	save_game()
+
+
 func toggle_sound() -> void:
 	set_sound(not sound_on)
 	save_game()
@@ -648,6 +677,8 @@ func cell_at(screen: Vector2) -> Vector2i:
 
 ## Tracks fingers so two of them can pinch to zoom.
 func _input(event: InputEvent) -> void:
+	if event is InputEventMouseButton or event is InputEventScreenTouch or event is InputEventKey:
+		music.heard = true  # a browser lets sound play once the player has touched the page
 	if hud.drawing():
 		fingers.clear()
 		return

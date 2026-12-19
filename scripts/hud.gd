@@ -16,6 +16,7 @@ var item_buttons := {}
 var time_button: Button
 var eraser_button: Button
 var sound_button: Button
+var music_button: Button
 var clear_button: Button
 var clear_timer: SceneTreeTimer
 var message: Label
@@ -103,8 +104,8 @@ func _style(color: Color, border := EDGE, shadow := 3) -> StyleBoxFlat:
 	s.bg_color = color
 	s.anti_aliasing = false
 	s.set_content_margin_all(8)
-	s.content_margin_left = 10
-	s.content_margin_right = 10
+	s.content_margin_left = 8
+	s.content_margin_right = 8
 	s.border_color = border
 	s.set_border_width_all(3)
 	s.shadow_color = Color(EDGE, 0.55)
@@ -148,7 +149,7 @@ func _build_toolbar(root: Control) -> void:
 	panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP, Control.PRESET_MODE_MINSIZE, 14)
 	panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
 	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 8)
+	row.add_theme_constant_override("separation", 5)  # 13 buttons only just fit in 1280
 	panel.add_child(row)
 	var title := Label.new()
 	title.text = "\u2665 cozy.exe \u2665"
@@ -167,6 +168,8 @@ func _build_toolbar(root: Control) -> void:
 	_button(row, "Draw", func() -> void: game.open_drawing(), "Draw your own item, or edit the selected one")
 	art_button = _button(row, "My art", func() -> void: show_drawings(art_button.button_pressed), "Show your drawings")
 	art_button.toggle_mode = true
+	music_button = _button(row, "Music", func() -> void: game.toggle_music(), "The island plays a tune")
+	music_button.toggle_mode = true
 	sound_button = _button(row, "Sound", func() -> void: game.toggle_sound(), "Sound on or off")
 	sound_button.toggle_mode = true
 	_button(row, "Keys", toggle_help, "Keyboard controls (H)")
@@ -316,4 +319,5 @@ func refresh() -> void:
 		item_buttons[id].set_pressed_no_signal(id == game.selected and not game.erasing)
 	eraser_button.set_pressed_no_signal(game.erasing)
 	sound_button.set_pressed_no_signal(game.sound_on)
+	music_button.set_pressed_no_signal(game.music_on)
 	time_button.text = game.TIMES[game.time_index].name

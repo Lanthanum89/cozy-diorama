@@ -23,6 +23,7 @@ var keys := false  # show the keyboard cursor
 var paint_buttons: Array[Button] = []
 var undo_steps: Array = []  # the canvas before each stroke, newest last
 var behaviour_buttons := {}  # "hops" and so on -> its toggle button
+var sound_buttons := {}  # "chime" and so on -> its button, one of them pressed
 
 
 func _ready() -> void:
@@ -92,6 +93,20 @@ func _ready() -> void:
 		toggle.toggle_mode = true
 		behaviour_buttons[what] = toggle
 
+	var tune := HBoxContainer.new()
+	tune.alignment = BoxContainer.ALIGNMENT_CENTER
+	tune.add_theme_constant_override("separation", 10)
+	column.add_child(tune)
+	var sound_label := Label.new()
+	sound_label.text = "Music:"
+	tune.add_child(sound_label)
+	var sound_group := ButtonGroup.new()
+	for kind: String in Items.SOUNDS:
+		var choice := _button(tune, Items.SOUNDS[kind], func() -> void: pass)
+		choice.toggle_mode = true
+		choice.button_group = sound_group
+		sound_buttons[kind] = choice
+
 	var row := HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	row.add_theme_constant_override("separation", 10)
@@ -125,6 +140,8 @@ func open(id: String, drawing: Array, behaviours: Dictionary) -> void:
 	undo_steps.clear()
 	for what: String in behaviour_buttons:
 		behaviour_buttons[what].button_pressed = Items.ticked(behaviours, what)
+	var kind: Variant = behaviours.get("sound")
+	sound_buttons[kind if Items.SOUNDS.has(kind) else "chime"].button_pressed = true
 	_fill(drawing)
 	visible = true
 
@@ -254,6 +271,9 @@ func _save() -> void:
 	for what: String in behaviour_buttons:
 		if behaviour_buttons[what].button_pressed:
 			ticked[what] = true
+	for kind: String in sound_buttons:
+		if sound_buttons[kind].button_pressed:
+			ticked.sound = kind
 	saved.emit(editing, pixels.duplicate(), ticked)
 
 

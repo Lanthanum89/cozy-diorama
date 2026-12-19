@@ -9,26 +9,28 @@ extends RefCounted
 #   "glows": true         its colours light up at sunset and night, like the windows
 #   "wanders": true       it strolls to a free tile next door and back
 #   "paints": true        dragging lays a trail of it (ground tiles always do)
+#   "sound": "chime"      its instrument in the island's tune: "bass", "chime", "drum",
+#                         "pad" (night only) or "none" (ground tiles are "none")
 #   "thumb_y": 0.32       how high the shelf picture looks (0.0 for ground tiles)
 #   "thumb_size": 1.05    how much the shelf picture shows (1.55 for ground tiles)
 const LIST := [
-	{"id": "tree", "name": "Tree", "layer": "object", "thumb_y": 0.62, "thumb_size": 1.55},
-	{"id": "blossom", "name": "Blossom", "layer": "object", "thumb_y": 0.62, "thumb_size": 1.55},
-	{"id": "pine", "name": "Pine", "layer": "object", "thumb_y": 0.62, "thumb_size": 1.55},
-	{"id": "bush", "name": "Bush", "layer": "object"},
+	{"id": "tree", "name": "Tree", "layer": "object", "sound": "bass", "thumb_y": 0.62, "thumb_size": 1.55},
+	{"id": "blossom", "name": "Blossom", "layer": "object", "sound": "bass", "thumb_y": 0.62, "thumb_size": 1.55},
+	{"id": "pine", "name": "Pine", "layer": "object", "sound": "bass", "thumb_y": 0.62, "thumb_size": 1.55},
+	{"id": "bush", "name": "Bush", "layer": "object", "sound": "bass"},
 	{"id": "flowers", "name": "Flowers", "layer": "object"},
 	{"id": "mushroom", "name": "Mushroom", "layer": "object"},
-	{"id": "rock", "name": "Rocks", "layer": "object"},
-	{"id": "house", "name": "Cottage", "layer": "object", "thumb_y": 0.62, "thumb_size": 1.55},
-	{"id": "fence", "name": "Fence", "layer": "object", "paints": true},
-	{"id": "bench", "name": "Bench", "layer": "object"},
-	{"id": "lamp", "name": "Lamp", "layer": "object", "thumb_y": 0.62, "thumb_size": 1.55},
-	{"id": "cat", "name": "Kitty", "layer": "object", "hops": true},
-	{"id": "bunny", "name": "Bunny", "layer": "object", "hops": true},
-	{"id": "duck", "name": "Ducky", "layer": "object", "hops": true},
-	{"id": "girl", "name": "Gamer", "layer": "object", "hops": true, "thumb_y": 0.47},
-	{"id": "computer", "name": "PC", "layer": "object", "thumb_y": 0.47},
-	{"id": "arcade", "name": "Arcade", "layer": "object", "thumb_y": 0.62, "thumb_size": 1.55},
+	{"id": "rock", "name": "Rocks", "layer": "object", "sound": "drum"},
+	{"id": "house", "name": "Cottage", "layer": "object", "sound": "pad", "thumb_y": 0.62, "thumb_size": 1.55},
+	{"id": "fence", "name": "Fence", "layer": "object", "paints": true, "sound": "none"},
+	{"id": "bench", "name": "Bench", "layer": "object", "sound": "none"},
+	{"id": "lamp", "name": "Lamp", "layer": "object", "sound": "pad", "thumb_y": 0.62, "thumb_size": 1.55},
+	{"id": "cat", "name": "Kitty", "layer": "object", "hops": true, "sound": "drum"},
+	{"id": "bunny", "name": "Bunny", "layer": "object", "hops": true, "sound": "drum"},
+	{"id": "duck", "name": "Ducky", "layer": "object", "hops": true, "sound": "drum"},
+	{"id": "girl", "name": "Gamer", "layer": "object", "hops": true, "sound": "drum", "thumb_y": 0.47},
+	{"id": "computer", "name": "PC", "layer": "object", "sound": "pad", "thumb_y": 0.47},
+	{"id": "arcade", "name": "Arcade", "layer": "object", "sound": "pad", "thumb_y": 0.62, "thumb_size": 1.55},
 	{"id": "boba", "name": "Boba", "layer": "object", "thumb_y": 0.47},
 	{"id": "path", "name": "Path", "layer": "ground"},
 	{"id": "water", "name": "Pond", "layer": "ground"},
@@ -36,6 +38,8 @@ const LIST := [
 
 # What a drawing can do, ticked in the drawing panel: key -> button label.
 const BEHAVIOURS := {"hops": "Hops", "floats": "Floats", "glows": "Glows", "wanders": "Wanders"}
+# Instruments for the island's tune: key -> button label. Music.INSTRUMENTS makes them.
+const SOUNDS := {"bass": "Bass", "chime": "Chime", "drum": "Drum", "pad": "Pad", "none": "None"}
 
 const LEAF := Color("9be3d0")
 const LEAF_DARK := Color("6cc4c0")
@@ -79,6 +83,16 @@ static func paints(id: String) -> bool:
 ## Does this item have one of the optional true-or-false keys, such as "hops"?
 static func does(id: String, what: String) -> bool:
 	return ticked(info(id), what)
+
+
+## Which instrument plays this item in the tune. Chime unless it says otherwise,
+## and ground tiles are silent.
+static func instrument(id: String) -> String:
+	var item := info(id)
+	var chosen: Variant = item.get("sound")
+	if chosen is String and SOUNDS.has(chosen):
+		return chosen
+	return "none" if item.is_empty() or item.get("layer") == "ground" else "chime"
 
 
 ## True only for a real true, so "hops": "yes" in a hand-edited file means no.
