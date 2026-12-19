@@ -15,6 +15,9 @@ var game: Node3D
 var item_buttons := {}
 var time_button: Button
 var eraser_button: Button
+var sound_button: Button
+var clear_button: Button
+var clear_timer: SceneTreeTimer
 var message: Label
 var message_box: PanelContainer
 var message_tween: Tween
@@ -69,6 +72,21 @@ func _build_help(root: Control) -> void:
 	help.add_child(label)
 	help.set_anchors_and_offsets_preset(Control.PRESET_CENTER_LEFT, Control.PRESET_MODE_MINSIZE, 14)
 	help.grow_vertical = Control.GROW_DIRECTION_BOTH
+
+
+## Clear asks once more before it empties the island, then forgets after a few seconds.
+func ask_clear() -> void:
+	if clear_button.text == "Clear":
+		clear_button.text = "Sure?"
+		var timer := get_tree().create_timer(3.0)
+		clear_timer = timer
+		timer.timeout.connect(func() -> void:
+			if clear_timer == timer:
+				clear_button.text = "Clear")
+	else:
+		clear_button.text = "Clear"
+		clear_timer = null
+		game.clear_all()
 
 
 func toggle_help() -> void:
@@ -145,10 +163,12 @@ func _build_toolbar(root: Control) -> void:
 	time_button = _button(row, "Day", func() -> void: game.next_time(), "Change time of day (T)")
 	time_button.custom_minimum_size.x = 90
 	_button(row, "Photo", func() -> void: game.take_photo(), "Save a picture (P)")
-	_button(row, "Clear", func() -> void: game.clear_all(), "Empty the island (you can undo)")
+	clear_button = _button(row, "Clear", ask_clear, "Empty the island (press twice)")
 	_button(row, "Draw", func() -> void: game.open_drawing(), "Draw your own item, or edit the selected one")
 	art_button = _button(row, "My art", func() -> void: show_drawings(art_button.button_pressed), "Show your drawings")
 	art_button.toggle_mode = true
+	sound_button = _button(row, "Sound", func() -> void: game.toggle_sound(), "Sound on or off")
+	sound_button.toggle_mode = true
 	_button(row, "Keys", toggle_help, "Keyboard controls (H)")
 
 
@@ -295,4 +315,5 @@ func refresh() -> void:
 	for id: String in item_buttons:
 		item_buttons[id].set_pressed_no_signal(id == game.selected and not game.erasing)
 	eraser_button.set_pressed_no_signal(game.erasing)
+	sound_button.set_pressed_no_signal(game.sound_on)
 	time_button.text = game.TIMES[game.time_index].name

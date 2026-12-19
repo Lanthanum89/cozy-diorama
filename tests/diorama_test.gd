@@ -26,6 +26,13 @@ func run() -> void:
 	_check_to_32()
 	await _check_bad_saves()
 	await _check_delete_drawing()
+	await _check_drag_is_one_step()
+	await _check_touch_then_mouse()
+	await _check_saving_is_safe()
+	await _check_bad_drawings()
+	await _check_clear_asks_twice()
+	await _check_drawing_undo()
+	await _check_sound_toggle()
 	print("FAILURES: %d" % failures)
 	quit(1 if failures else 0)
 
@@ -201,6 +208,11 @@ func _check_bad_saves() -> void:
 	check(game.time_index == 1, "a save with bad items keeps its time of day")
 	await close_game(game)
 
+	write(SAVE, JSON.stringify({"time": null, "items": [{"id": "cat", "x": "3", "y": null, "rot": "left"}, {"id": "cat", "x": 4.0, "y": 4.0, "rot": 9}]}))
+	game = await open_game(false)
+	check(island(game) == "object 4,4 cat 1", "numbers that aren't numbers are skipped, got:\n" + island(game))
+	await close_game(game)
+
 
 func _check_delete_drawing() -> void:
 	var game := await open_game()
@@ -221,4 +233,200 @@ func _check_delete_drawing() -> void:
 	check(game.history.is_empty(), "deleting a drawing clears the undo history")
 	check(not FileAccess.get_file_as_string(DRAWINGS).contains(id), "the deleted drawing is gone from the drawings file")
 	check(not FileAccess.get_file_as_string(SAVE).contains(id), "the deleted drawing is gone from the save file")
+	await close_game(game)
+
+
+func mouse(game: Node3D, cell: Vector2i, pressed: Variant) -> void:
+	var e: InputEventMouse
+	if pressed == null:
+		e = InputEventMouseMotion.new()
+		e.button_mask = MOUSE_BUTTON_MASK_LEFT
+	else:
+		e = InputEventMouseButton.new()
+		e.button_index = MOUSE_BUTTON_LEFT
+		e.pressed = pressed
+	e.position = root.get_final_transform() * game.camera.unproject_position(game.cell_position(cell))
+	e.global_position = e.position
+	root.push_input(e)
+	await frames(1)
+
+
+func key(code: Key, pressed: bool) -> void:
+	var e := InputEventKey.new()
+	e.keycode = code
+	e.pressed = pressed
+	Input.parse_input_event(e)  # through Input, so is_key_pressed sees it
+	await frames(1)
+
+
+func toolbar_button(game: Node3D, text: String) -> Button:
+	for b: Button in game.hud.find_children("*", "Button", true, false):
+		if b.text == text:
+			return b
+	return null
+
+
+func _check_drag_is_one_step() -> void:
+	var game := await open_game()
+	game.clear_all()
+	game.history.clear()
+	game.select("path")
+	await mouse(game, Vector2i(0, 6), true)
+	for x in range(1, 9):
+		await mouse(game, Vector2i(x, 6), null)
+	await mouse(game, Vector2i(8, 6), false)
+	check(game.placed.ground.size() == 9 and game.history.size() == 1, "a nine tile drag is one undo step, got %d" % game.history.size())
+	await mouse(game, Vector2i(4, 2), true)
+	await mouse(game, Vector2i(4, 2), false)
+	check(game.history.size() == 2, "a click after a drag is its own step")
+	game.undo()
+	game.undo()
+	check(game.placed.ground.is_empty(), "two undos take away the click and the whole drag")
+
+	game.select("fence")
+	game.key_cell = Vector2i(0, 0)
+	game.use_keys = true
+	await key(KEY_SPACE, true)
+	for i in 3:
+		await key(KEY_RIGHT, true)
+		await key(KEY_RIGHT, false)
+	await key(KEY_SPACE, false)
+	check(game.placed.object.size() == 4 and game.history.size() == 1, "a Space-held fence of four is one undo step, got %d objects in %d steps" % [game.placed.object.size(), game.history.size()])
+	game.erase(Vector2i(0, 0))
+	check(game.history.size() == 2, "an erase after letting go of Space is its own step")
+	await close_game(game)
+
+
+func _check_touch_then_mouse() -> void:
+	var game := await open_game()
+	var tap := InputEventScreenTouch.new()
+	tap.pressed = true
+	root.push_input(tap)
+	var lift: InputEventScreenTouch = tap.duplicate()
+	lift.pressed = false
+	root.push_input(lift)
+	var copied := InputEventMouseMotion.new()
+	copied.device = InputEvent.DEVICE_ID_EMULATION
+	root.push_input(copied)
+	await frames(1)
+	check(game.touch, "a finger turns the mouse preview off")
+	root.push_input(InputEventMouseMotion.new())
+	await frames(1)
+	check(not game.touch, "moving a real mouse turns the preview back on")
+	await close_game(game)
+
+
+func _check_saving_is_safe() -> void:
+	var game := await open_game()
+	game.select("tree")
+	game.place(Vector2i(4, 4))
+	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(SAVE))
+	check(data is Dictionary and data.get("v") == 1.0, "the save file has version 1")
+	check(not FileAccess.file_exists(SAVE + ".tmp"), "no temporary file is left behind")
+	game.save_path = FOLDER + "no_such_folder/diorama.json"
+	game.place(Vector2i(4, 5))
+	check(game.hud.message.text == "Couldn't save your island", "a save that fails says so")
+	await close_game(game)
+
+	for old: String in DirAccess.get_files_at(FOLDER):
+		if old.contains("_damaged_"):
+			DirAccess.remove_absolute(FOLDER + old)
+	write(SAVE, "{\"items\": [{\"id\": \"tree\", ")
+	game = await open_game(false)
+	var copies := Array(DirAccess.get_files_at(FOLDER)).filter(func(f: String) -> bool: return f.begins_with("diorama_damaged_"))
+	check(copies.size() == 1, "a save that can't be read is copied before anything is placed")
+	if copies.size() == 1:
+		check(FileAccess.get_file_as_string(FOLDER + copies[0]) == "{\"items\": [{\"id\": \"tree\", ", "the copy holds the old file as it was")
+		check(game.hud.message.text.contains(copies[0]), "a message names the copy")
+	await close_game(game)
+
+
+func _check_bad_drawings() -> void:
+	var good: Array = []
+	good.resize(1024)
+	good.fill("")
+	good[0] = "ff6f91"
+	var small: Array = good.slice(0, 256)
+	var short: Array = good.slice(0, 1000)
+	var number: Array = good.duplicate()
+	number[3] = 7
+	var nonsense: Array = good.duplicate()
+	nonsense[3] = "not a colour"
+	write(DRAWINGS, JSON.stringify([
+		{"id": "custom_1", "name": "Good", "pixels": good},
+		{"id": "custom_2", "name": "Old", "pixels": small},
+		{"id": "custom_3", "pixels": short},
+		{"id": "custom_4", "pixels": number},
+		{"id": "custom_5", "pixels": nonsense},
+		{"id": "tree", "pixels": good},
+		"a string",
+		{"id": "custom_6", "pixels": "lots"},
+	]))
+	DirAccess.remove_absolute(SAVE)
+	var game := await open_game(false)
+	var ids: Array = items_script().custom.map(func(d: Dictionary) -> String: return d.id)
+	check(ids == ["custom_1", "custom_2"], "bad drawings are skipped and good ones kept, got %s" % [ids])
+	await close_game(game)
+
+	write(DRAWINGS, "[{\"id\": ")
+	game = await open_game(false)
+	var copies := Array(DirAccess.get_files_at(FOLDER)).filter(func(f: String) -> bool: return f.begins_with("drawings_damaged_"))
+	check(not copies.is_empty(), "a drawings file that can't be read is copied")
+	for f: String in copies:
+		DirAccess.remove_absolute(FOLDER + f)
+	await close_game(game)
+
+
+func items_script() -> GDScript:
+	return load("res://scripts/items.gd")
+
+
+func _check_clear_asks_twice() -> void:
+	var game := await open_game()
+	var clear := toolbar_button(game, "Clear")
+	clear.pressed.emit()
+	check(game.placed.object.size() == STARTER_OBJECTS, "one press of Clear empties nothing")
+	check(clear.text == "Sure?", "Clear asks again")
+	clear.pressed.emit()
+	check(game.placed.object.is_empty(), "a second press of Clear empties the island")
+	check(clear.text == "Clear", "Clear goes back to its name")
+	await close_game(game)
+
+
+func _check_drawing_undo() -> void:
+	var game := await open_game()
+	var panel: Control = game.hud.draw_panel
+	panel.open("", [])
+	var press := InputEventMouseButton.new()
+	press.button_index = MOUSE_BUTTON_LEFT
+	press.pressed = true
+	press.position = Vector2(30, 30)
+	var release: InputEventMouseButton = press.duplicate()
+	release.pressed = false
+	panel._canvas_input(press)
+	panel._canvas_input(release)
+	var painted: Array = panel.pixels.duplicate()
+	check(painted.any(func(h: String) -> bool: return h != ""), "a click paints on the canvas")
+	panel._canvas_input(press)
+	panel._canvas_input(release)
+	check(panel.undo_steps.size() == 1, "painting the same pixel again adds no undo step")
+	toolbar_button(game, "Wipe").pressed.emit()
+	check(panel.pixels.all(func(h: String) -> bool: return h == ""), "Wipe clears the canvas")
+	panel.undo()
+	check(panel.pixels == painted, "undo brings back what Wipe cleared")
+	panel.undo()
+	check(panel.pixels.all(func(h: String) -> bool: return h == ""), "a second undo takes away the first stroke")
+	panel.visible = false
+	await close_game(game)
+
+
+func _check_sound_toggle() -> void:
+	var game := await open_game()
+	check(game.sound_on and not AudioServer.is_bus_mute(0), "sound starts on")
+	toolbar_button(game, "Sound").pressed.emit()
+	check(AudioServer.is_bus_mute(0), "the Sound button mutes")
+	await close_game(game)
+	game = await open_game(false)
+	check(not game.sound_on and AudioServer.is_bus_mute(0), "sound stays off after a reload")
+	game.toggle_sound()
 	await close_game(game)

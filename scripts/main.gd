@@ -20,13 +20,18 @@ const TIMES := [
 ]
 
 const MAX_DRAWINGS := 20
+const SAVE_VERSION := 1
 var save_path := "user://diorama.json"
 var drawings_path := "user://drawings.json"
+var _damaged_drawings := ""  # a copy of a drawings file that couldn't be read
 
 # layer name -> { Vector2i cell -> {"id": String, "rot": int} }
 var placed := {"ground": {}, "object": {}}
 var nodes := {"ground": {}, "object": {}}
 var history: Array = []  # each entry is a list of changes that undo together
+var stroking := false  # a drag is going on, so its changes undo as one step
+var stroke: Array = []  # the history entry the current drag is filling
+var sound_on := true
 
 var selected := "tree"
 var erasing := false
@@ -72,6 +77,8 @@ func _ready() -> void:
 	hud = Hud.new()
 	hud.game = self
 	add_child(hud)
+	if not _damaged_drawings.is_empty():
+		hud.toast("Couldn't read your drawings. A copy is kept as " + _damaged_drawings)
 	if not load_game():
 		_build_starter_scene()
 	set_time(time_index)
@@ -255,7 +262,7 @@ func place(cell: Vector2i) -> void:
 	var before: Dictionary = placed[layer].get(cell, {})
 	if before == entry:
 		return
-	history.append([[layer, cell, before]])
+	_remember([layer, cell, before])
 	_set_cell(layer, cell, entry)
 	_play_pop(1.0)
 	save_game()
@@ -265,11 +272,25 @@ func place(cell: Vector2i) -> void:
 func erase(cell: Vector2i) -> void:
 	for layer: String in ["object", "ground"]:
 		if placed[layer].has(cell):
-			history.append([[layer, cell, placed[layer][cell]]])
+			_remember([layer, cell, placed[layer][cell]])
 			_set_cell(layer, cell, {})
 			_play_pop(0.6)
 			save_game()
 			return
+
+
+## Adds a change to the undo history. Changes made during one drag share a step.
+func _remember(change: Array) -> void:
+	if stroking and not history.is_empty() and is_same(history.back(), stroke):
+		stroke.append(change)
+	else:
+		stroke = [change]
+		history.append(stroke)
+
+
+func _start_stroke() -> void:
+	stroking = true
+	stroke = []
 
 
 func undo() -> void:
@@ -322,23 +343,52 @@ func save_game() -> void:
 		for cell: Vector2i in placed[layer]:
 			var entry: Dictionary = placed[layer][cell]
 			list.append({"id": entry.id, "x": cell.x, "y": cell.y, "rot": entry.rot})
-	var file := FileAccess.open(save_path, FileAccess.WRITE)
-	if file:
-		file.store_string(JSON.stringify({"time": time_index, "items": list}))
+	var text := JSON.stringify({"v": SAVE_VERSION, "time": time_index, "sound": sound_on, "items": list})
+	if not _write_safely(save_path, text):
+		hud.toast("Couldn't save your island")
+
+
+## Writes a new file beside the old one, then swaps it in, so a write that is cut
+## short never leaves a broken file behind.
+func _write_safely(path: String, text: String) -> bool:
+	var temporary := path + ".tmp"
+	var file := FileAccess.open(temporary, FileAccess.WRITE)
+	if file == null:
+		return false
+	var written := file.store_string(text)
+	file.close()
+	return written and DirAccess.rename_absolute(temporary, path) == OK
+
+
+## Keeps a copy of a file that can't be read, before it gets written over.
+func _keep_damaged(path: String) -> String:
+	var stamp := Time.get_datetime_string_from_system().replace(":", "-")
+	var copy := "%s_damaged_%s.%s" % [path.get_basename(), stamp, path.get_extension()]
+	DirAccess.copy_absolute(path, copy)
+	return copy.get_file()
+
+
+## A whole number from a save file, or the default if it isn't one.
+func _number(value: Variant, default: int) -> int:
+	return int(value) if value is float or value is int else default
 
 
 func load_game() -> bool:
 	if not FileAccess.file_exists(save_path):
 		return false
 	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(save_path))
-	if not data is Dictionary or not data.has("items"):
+	if not data is Dictionary or not data.get("items") is Array:
+		hud.toast("Couldn't read your island. A copy is kept as " + _keep_damaged(save_path))
 		return false
-	time_index = clampi(int(data.get("time", 0)), 0, TIMES.size() - 1)
-	for item: Dictionary in data["items"]:
+	time_index = clampi(_number(data.get("time"), 0), 0, TIMES.size() - 1)
+	set_sound(data.get("sound") != false)
+	for item: Variant in data["items"]:
+		if not item is Dictionary:
+			continue
 		var info := Items.info(str(item.get("id", "")))
-		var cell := Vector2i(int(item.get("x", -1)), int(item.get("y", -1)))
+		var cell := Vector2i(_number(item.get("x"), -1), _number(item.get("y"), -1))
 		if not info.is_empty() and in_grid(cell):
-			_set_cell(info.layer, cell, {"id": info.id, "rot": int(item.get("rot", 0))}, false)
+			_set_cell(info.layer, cell, {"id": info.id, "rot": posmod(_number(item.get("rot"), 0), 4)}, false)
 	return true
 
 
@@ -350,10 +400,18 @@ func load_drawings() -> void:
 		return
 	var data: Variant = JSON.parse_string(FileAccess.get_file_as_string(drawings_path))
 	if not data is Array:
+		_damaged_drawings = _keep_damaged(drawings_path)
 		return
 	for d: Variant in data:
-		if d is Dictionary and str(d.get("id", "")).begins_with("custom_") and d.get("pixels") is Array:
+		if d is Dictionary and str(d.get("id", "")).begins_with("custom_") and _good_pixels(d.get("pixels")):
 			Items.custom.append({"id": d.id, "name": str(d.get("name", "Art")), "layer": "object", "pixels": _to_32(d.pixels)})
+
+
+## 16 x 16 (from an earlier version) or 32 x 32 colours, each one blank or a hex colour.
+func _good_pixels(pixels: Variant) -> bool:
+	if not pixels is Array or not pixels.size() in [256, 1024]:
+		return false
+	return pixels.all(func(hex: Variant) -> bool: return hex is String and (hex == "" or Color.html_is_valid(hex)))
 
 
 ## Doubles a 16 x 16 drawing from an earlier version to 32 x 32.
@@ -367,10 +425,7 @@ func _to_32(pixels: Array) -> Array:
 
 
 func _store_drawings() -> void:
-	var file := FileAccess.open(drawings_path, FileAccess.WRITE)
-	if file:
-		file.store_string(JSON.stringify(Items.custom))
-	else:
+	if not _write_safely(drawings_path, JSON.stringify(Items.custom)):
 		hud.toast("Couldn't save your drawing")
 
 
@@ -482,6 +537,17 @@ func set_time(index: int) -> void:
 	hud.refresh()
 
 
+func set_sound(on: bool) -> void:
+	sound_on = on
+	AudioServer.set_bus_mute(0, not on)
+	hud.refresh()
+
+
+func toggle_sound() -> void:
+	set_sound(not sound_on)
+	save_game()
+
+
 func next_time() -> void:
 	set_time(time_index + 1)
 	save_game()
@@ -538,6 +604,8 @@ func _input(event: InputEvent) -> void:
 				tap_cell = Vector2i(-1, -1)
 		else:
 			fingers.erase(event.index)
+	elif event is InputEventMouseMotion and event.device != InputEvent.DEVICE_ID_EMULATION:
+		touch = false  # a real mouse is back, so show the preview again
 	elif event is InputEventScreenDrag and fingers.has(event.index):
 		var before := _finger_line()
 		fingers[event.index] = event.position
@@ -562,6 +630,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		match event.button_index:
 			MOUSE_BUTTON_LEFT:
 				painting = event.pressed
+				if event.pressed:
+					_start_stroke()
 				drag_cell = Vector2i(-1, -1)
 				if event.device == InputEvent.DEVICE_ID_EMULATION:
 					# A finger places on lift, so a pinch never drops an item.
@@ -575,6 +645,8 @@ func _unhandled_input(event: InputEvent) -> void:
 				elif event.pressed:
 					drag_cell = cell_at(event.position)
 					_use_tool(drag_cell)
+				if not event.pressed:
+					stroking = false
 			MOUSE_BUTTON_RIGHT:
 				if event.pressed:
 					right_down = true
@@ -611,6 +683,8 @@ func _unhandled_input(event: InputEvent) -> void:
 					drag_cell = cell
 	elif event is InputEventKey and event.pressed:
 		_key(event)
+	elif event is InputEventKey and event.keycode == KEY_SPACE:
+		stroking = false  # Space let go: the trail it painted is one undo step
 
 
 func _key(event: InputEventKey) -> void:
@@ -627,6 +701,8 @@ func _key(event: InputEventKey) -> void:
 	match event.keycode:
 		KEY_SPACE, KEY_ENTER, KEY_KP_ENTER:
 			_start_keys()
+			if event.keycode == KEY_SPACE:
+				_start_stroke()
 			_use_tool(key_cell)
 		KEY_DELETE, KEY_BACKSPACE:
 			_start_keys()
