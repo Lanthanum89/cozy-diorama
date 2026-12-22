@@ -555,7 +555,7 @@ func save_drawing(id: String, pixels: Array, behaviours := {}, name := "") -> vo
 	if id.is_empty():
 		if Items.custom.size() >= MAX_DRAWINGS:
 			# Reopen the panel with the drawing still on it, rather than losing it.
-			hud.draw_panel.refuse("Your art shelf is full (20). Delete one first")
+			hud.draw_panel.refuse("Art shelf full (20). Delete one first")
 			return
 		id = "custom_%d_%d" % [int(Time.get_unix_time_from_system()), Items.custom.size() + 1]
 		while Items.info(id).has("pixels"):

@@ -45,6 +45,7 @@ func run() -> void:
 	await _check_drawing_panel_looks()
 	await _check_remove_button()
 	await _check_fences_join()
+	await _check_brushes()
 	print("FAILURES: %d" % failures)
 	quit(1 if failures else 0)
 
@@ -786,4 +787,38 @@ func _check_fences_join() -> void:
 	await close_game(game)
 	game = await open_game(false)
 	check(rails(game, corner) == [Vector2i.RIGHT], "fences join after a reload")
+	await close_game(game)
+
+
+## The paints and the rubber share a brush size, and the whole panel fits the screen.
+func _check_brushes() -> void:
+	var game := await open_game()
+	var panel: Control = game.hud.draw_panel
+	panel.open("", [], {})
+	var dab := func(at: Vector2i, wide: int, hex: String) -> int:
+		panel.brush_buttons[wide].pressed.emit()
+		panel.colour = hex
+		panel.last = Vector2i(-1, -1)
+		panel._paint((Vector2(at) + Vector2(0.5, 0.5)) * panel.CELL)
+		return panel.pixels.filter(func(h: String) -> bool: return h != "").size()
+	check(panel.brush == 3 and panel.brush_buttons[3].button_pressed, "the brush starts out medium")
+	check(dab.call(Vector2i(10, 10), 3, "ff6f91") == 9, "the medium brush paints 3 x 3")
+	check(dab.call(Vector2i(10, 10), 1, "") == 8, "the fine rubber takes one pixel")
+	check(dab.call(Vector2i(10, 10), 3, "") == 0, "the medium rubber takes 3 x 3")
+	check(dab.call(Vector2i(20, 20), 5, "ff6f91") == 21, "the wide brush is 5 across with rounded corners")
+	panel._fill([])
+	check(dab.call(Vector2i(0, 31), 3, "ff6f91") == 4, "a brush over the edge paints only what is on the canvas")
+	panel.open("", [], {})
+	await key(KEY_B, true)
+	await key(KEY_B, false)
+	check(panel.brush == 5 and panel.brush_buttons[5].button_pressed and not panel.brush_buttons[3].button_pressed, "B moves on to the next size")
+	await frames(2)
+	game.save_drawing("", blank_drawing())
+	game.open_drawing()
+	panel.delete_button.text = "Sure?"
+	panel.refuse("Art shelf full (20). Delete one first")
+	await frames(3)
+	var used: Vector2 = panel.find_children("*", "PanelContainer", true, false)[0].size
+	check(used.x <= 1280.0 and used.y <= 800.0, "the panel fits a 1280 x 800 screen, got %s" % used)
+	panel.visible = false
 	await close_game(game)
