@@ -318,9 +318,10 @@ static func _build_shape(n: Node3D, id: String) -> void:
 			tube(n, 0.04, 0.17, 0.1, Vector3(0, 1.13, 0), INK.lightened(0.2))
 			var light := OmniLight3D.new()
 			light.position = Vector3(0, 0.95, 0.2)
-			light.light_color = Color("ffc873")
-			light.light_energy = 1.4
-			light.omni_range = 2.6
+			light.light_color = Color("ffb060")
+			light.light_energy = 0.9
+			light.omni_range = 3.0
+			light.omni_attenuation = 1.2
 			light.add_to_group("night_light")
 			light.visible = false
 			n.add_child(light)

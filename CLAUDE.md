@@ -26,7 +26,11 @@ Not done yet. Check every item before the first upload.
 - Distributing a build is distributing the code, so third-party licence notices go with it. Put them on the itch.io page as well as in the repo.
 
 ### Cozy Diorama specifics
-- The project uses the default Forward+ renderer, so it must switch to Compatibility before any web build. Check the pixelate shader (`shaders/pixelate.gdshader`), the lighting and the time-of-day colours by eye afterwards, because they can look different.
+- The project uses the Compatibility renderer everywhere, so the web, desktop and Android builds look the same. Tune the shaders, the palette and `TIMES` in it, never in Forward+. Things found out the hard way:
+  - It adds shadowed lights on top in sRGB, so light energies that look right in Forward+ blow out.
+  - Keep the camera's `near` and `far` close round the island. The default 4000 leaves the shadow map too coarse to show shadows.
+  - Environment glow turns the island black, because the sky is a 2D canvas behind the 3D view.
+  - 2D shaders can't read depth, so outlines are drawn by a 3D quad on the camera (`shaders/outline.gdshader`) before `shaders/pixelate.gdshader` runs.
 - All the sound is generated in code. Test it in the browser build early, with Thread Support off.
 - Photo (P) and "My art" save to `user://`. On the web that's hidden in the browser's storage, so players can't find their pictures. Offer a download instead, with `JavaScriptBridge.download_buffer()` when `OS.has_feature("web")` is true.
 - Right-drag, Q / E and the keyboard shortcuts don't exist on a phone. The touch controls from the Android build need to work in the mobile browser too.

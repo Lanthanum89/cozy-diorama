@@ -46,6 +46,7 @@ func run() -> void:
 	await _check_remove_button()
 	await _check_fences_join()
 	await _check_brushes()
+	await _check_look()
 	print("FAILURES: %d" % failures)
 	quit(1 if failures else 0)
 
@@ -821,4 +822,28 @@ func _check_brushes() -> void:
 	var used: Vector2 = panel.find_children("*", "PanelContainer", true, false)[0].size
 	check(used.x <= 1280.0 and used.y <= 800.0, "the panel fits a 1280 x 800 screen, got %s" % used)
 	panel.visible = false
+	await close_game(game)
+
+
+## The parts of the pixel look and the lighting that can be checked without a screen.
+func _check_look() -> void:
+	check(ProjectSettings.get_setting("rendering/renderer/rendering_method") == "gl_compatibility", "the web needs the Compatibility renderer")
+	var game := await open_game()
+	var filters: Array = game.find_children("*", "ColorRect", true, false).filter(func(r: ColorRect) -> bool: return r.material is ShaderMaterial)
+	var pixelate: ShaderMaterial = filters[0].material
+	var outline: ShaderMaterial = game.camera.get_child(0).material_override
+	check(pixelate.get_shader_parameter("block") == outline.get_shader_parameter("block"), "outlines line up with the art pixels")
+	var colours: Image = pixelate.get_shader_parameter("palette").get_image()
+	var lut: Image = pixelate.get_shader_parameter("palette_lut").get_image()
+	check(colours.get_width() <= 32 and lut.get_size() == Vector2i(1024, 32), "the palette and its lookup are the size the shader expects")
+	var inside := true
+	for y in 32:
+		for x in 1024:
+			var found := lut.get_pixel(x, y)
+			inside = inside and found.r8 < colours.get_width() and found.g8 < colours.get_width()
+	check(inside, "the lookup only points at colours in the palette")
+	check(game.sun.shadow_enabled and game.camera.far < 100.0, "the camera's range is short enough for sharp shadows")
+	for corner: Vector3 in [Vector3(-9, -2, -9), Vector3(9, 2, 9), Vector3(-9, 2, 9), Vector3(9, -2, -9)]:
+		var deep: float = -(game.camera.global_transform.affine_inverse() * corner).z
+		check(deep > game.camera.near and deep < game.camera.far, "the camera sees all of the island, even moved to its edge")
 	await close_game(game)

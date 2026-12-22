@@ -6,20 +6,37 @@ const Hud = preload("res://scripts/hud.gd")
 const Sparkles = preload("res://scripts/sparkles.gd")
 const Music = preload("res://scripts/music.gd")
 const Pixelate = preload("res://shaders/pixelate.gdshader")
+const Outline = preload("res://shaders/outline.gdshader")
+const Palette = preload("res://shaders/palette.png")
+const PaletteLut = preload("res://shaders/palette_lut.png")
 
 const GRID := 9
 const HALF := 4
 
+# Energies are low because the Compatibility renderer adds the sun on top of the other
+# lights brighter than Forward+ would. "ambient" reaches everything and stands for light
+# off the ground, "above" is the sky lighting the tops of things, and "rim" catches the
+# far edges, always from behind as you look.
 const TIMES := [
-	{"name": "Day", "top": Color("c9b3ff"), "bottom": Color("ffd1ea"), "sun": Color("fff0f4"),
-		"sun_energy": 0.8, "ambient": Color("f0dcff"), "ambient_energy": 0.6, "glow": 0.3, "night": false},
-	{"name": "Sunset", "top": Color("7d5fc4"), "bottom": Color("ff9ec4"), "sun": Color("ffa0b4"),
-		"sun_energy": 0.85, "ambient": Color("d7b4f5"), "ambient_energy": 0.55, "glow": 0.9, "night": false},
-	{"name": "Night", "top": Color("140f38"), "bottom": Color("5a2f7e"), "sun": Color("b8a0ff"),
-		"sun_energy": 0.35, "ambient": Color("9a7ad6"), "ambient_energy": 0.5, "glow": 2.0, "night": true},
+	{"name": "Day", "top": Color("c9b3ff"), "bottom": Color("ffd1ea"), "glow": 0.3, "night": false,
+		"sun": Color("fff0f4"), "sun_energy": 0.13, "sun_height": 52.0,
+		"ambient": Color("ffdcf2"), "ambient_energy": 0.27, "above": Color("e4dcff"), "above_energy": 0.14,
+		"rim": Color("ffffff"), "rim_energy": 0.1},
+	{"name": "Sunset", "top": Color("7d5fc4"), "bottom": Color("ff9ec4"), "glow": 0.9, "night": false,
+		"sun": Color("ffb088"), "sun_energy": 0.2, "sun_height": 32.0,
+		"ambient": Color("e8bcec"), "ambient_energy": 0.24, "above": Color("b8a8ff"), "above_energy": 0.12,
+		"rim": Color("ffa050"), "rim_energy": 0.3},
+	{"name": "Night", "top": Color("140f38"), "bottom": Color("5a2f7e"), "glow": 2.0, "night": true,
+		"sun": Color("b8b4ff"), "sun_energy": 0.04, "sun_height": 58.0,
+		"ambient": Color("a890e0"), "ambient_energy": 0.2, "above": Color("8c90e8"), "above_energy": 0.09,
+		"rim": Color("80b0ff"), "rim_energy": 0.16},
 ]
 
 const NEXT_DOOR: Array[Vector2i] = [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]
+
+# The view is about this many art pixels high, whatever the screen. They stay the same
+# size when zooming, so a close-up shows more detail rather than bigger squares.
+const ART_HEIGHT := 530.0
 
 const MAX_DRAWINGS := 20
 # Zoom is the orthographic camera size: smaller is closer.
@@ -54,6 +71,8 @@ var hud: CanvasLayer
 var camera: Camera3D
 var pivot: Node3D
 var sun: DirectionalLight3D
+var above: DirectionalLight3D
+var rim: DirectionalLight3D
 var environment: Environment
 var sky: Gradient
 var world: Node3D
@@ -123,16 +142,25 @@ func _build_sky() -> void:
 	environment.background_mode = Environment.BG_CANVAS
 	environment.background_canvas_max_layer = -1
 	environment.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	# No glow: with a 2D sky behind it, the Compatibility renderer turns the island black.
 	var world_env := WorldEnvironment.new()
 	world_env.environment = environment
 	add_child(world_env)
 
 	sun = DirectionalLight3D.new()
-	sun.rotation_degrees = Vector3(-52, 20, 0)
+	sun.rotation_degrees.y = 20.0
 	sun.shadow_enabled = true
-	sun.directional_shadow_max_distance = 60.0
-	sun.shadow_blur = 1.0
+	# One shadow map, reaching just past the island (the camera is 24 away), so it is sharp.
+	sun.directional_shadow_mode = DirectionalLight3D.SHADOW_ORTHOGONAL
+	sun.directional_shadow_max_distance = 40.0
+	sun.shadow_bias = 0.04
+	sun.shadow_normal_bias = 1.0
+	sun.shadow_blur = 1.5
 	add_child(sun)
+
+	above = DirectionalLight3D.new()
+	above.rotation_degrees.x = -90.0
+	add_child(above)
 
 
 ## Drawn over the 3D view but under the menus.
@@ -144,11 +172,25 @@ func _build_pixel_filter() -> void:
 	screen.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var material := ShaderMaterial.new()
 	material.shader = Pixelate
+	material.set_shader_parameter("palette", Palette)
+	material.set_shader_parameter("palette_lut", PaletteLut)
 	screen.material = material
 	layer.add_child(screen)
+
+	var outlines := MeshInstance3D.new()
+	outlines.mesh = QuadMesh.new()
+	outlines.extra_cull_margin = 1000.0  # it always fills the view, wherever it is
+	var outline_material := ShaderMaterial.new()
+	outline_material.shader = Outline
+	outline_material.render_priority = -100  # under the see-through preview and playhead
+	outlines.material_override = outline_material
+	camera.add_child(outlines)
+	outlines.position.z = -1.0
+
 	# Keep the art pixels the same apparent size on a laptop and a tablet.
 	var resize := func() -> void:
-		material.set_shader_parameter("block", maxf(1.0, roundf(get_window().size.y / 900.0)))
+		for m: ShaderMaterial in [material, outline_material]:
+			m.set_shader_parameter("block", maxf(1.0, roundf(get_window().size.y / ART_HEIGHT)))
 	get_window().size_changed.connect(resize)
 	resize.call()
 
@@ -159,11 +201,18 @@ func _build_camera() -> void:
 	camera = Camera3D.new()
 	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
 	camera.size = zoom
+	# Close round the island. The usual far limit of 4000 leaves the sun's shadow map too
+	# coarse to show any shadows.
+	camera.near = 8.0
+	camera.far = 44.0
 	# Looking down at roughly 35 degrees; the small y offset leaves room for the toolbar.
 	camera.position = Vector3(0, 14, 20)
 	camera.rotation = Vector3(-atan2(14.0, 20.0), 0, 0)
 	camera.v_offset = V_OFFSET
 	pivot.add_child(camera)
+	rim = DirectionalLight3D.new()
+	rim.rotation_degrees = Vector3(-12, 180, 0)  # low, so it hardly touches the ground
+	pivot.add_child(rim)
 	pivot.rotation.y = yaw
 
 
@@ -174,10 +223,14 @@ func _build_island() -> void:
 	Items.box(island, Vector3(GRID + 0.2, 0.55, GRID + 0.2), Vector3(0, -0.67, 0), Color("9b72c9"))
 	Items.box(island, Vector3(GRID - 0.6, 0.45, GRID - 0.6), Vector3(0, -1.15, 0), Color("7d57ad"))
 	Items.box(island, Vector3(GRID - 2.6, 0.4, GRID - 2.6), Vector3(0, -1.55, 0), Color("614091"))
+	var tile_mesh := PlaneMesh.new()
+	tile_mesh.size = Vector2.ONE
 	for x in GRID:
 		for z in GRID:
-			if (x + z) % 2 == 0:
-				Items.box(island, Vector3(1, 0.01, 1), Vector3(x - HALF, 0.0, z - HALF), Color("e6c5f6"))
+			# A tile for every cell, because only 8 lamps can light any one object.
+			var shade := Color("e6c5f6") if (x + z) % 2 == 0 else Color("d9b3f0")
+			var tile := Items.box(island, Vector3.ONE, Vector3(x - HALF, 0.005, z - HALF), shade)
+			tile.mesh = tile_mesh
 	world = Node3D.new()
 	add_child(world)
 
@@ -188,6 +241,7 @@ func _build_extras() -> void:
 	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	cursor.material_override = m
+	cursor.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	cursor.visible = false
 
 	fireflies = Node3D.new()
@@ -198,6 +252,7 @@ func _build_extras() -> void:
 	for i in 22:
 		var fly := Items.ball(fireflies, 0.035, Vector3.ZERO, Color.WHITE)
 		fly.material_override = glow
+		fly.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		fly.set_meta("home", Vector3(randf_range(-5, 5), randf_range(0.5, 2.2), randf_range(-5, 5)))
 
 	music = Music.new()
@@ -655,6 +710,11 @@ func set_time(index: int) -> void:
 	sky.set_color(1, t.bottom)
 	sun.light_color = t.sun
 	sun.light_energy = t.sun_energy
+	sun.rotation_degrees.x = -t.sun_height
+	above.light_color = t.above
+	above.light_energy = t.above_energy
+	rim.light_color = t.rim
+	rim.light_energy = t.rim_energy
 	environment.ambient_light_color = t.ambient
 	environment.ambient_light_energy = t.ambient_energy
 	Items.set_glow(t.glow)

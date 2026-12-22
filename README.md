@@ -103,7 +103,9 @@ It prints `FAILURES: 0` and exits with 0 when everything passes. It uses its own
 - `scripts/hud.gd`: buttons and menus
 - `scripts/sparkles.gd`: stars and hearts in the sky
 - `scripts/music.gd`: the island's tune and its instruments
-- `shaders/pixelate.gdshader`: the pixel-art look (change `block` and `ink`)
+- `shaders/pixelate.gdshader`: the pixel-art look (change `outline`, `edge_at` and `ink`)
+- `shaders/outline.gdshader`: the outlines round shapes (change `strength` and `step_at`)
+- `tools/make_palette.py`: the 32 colours everything is drawn in. Change `COLOURS` and run it again
 - `tools/make_font.py`: draws the pixel font in `fonts/`
 
 ## Licence
