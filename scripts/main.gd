@@ -19,6 +19,8 @@ const TIMES := [
 		"sun_energy": 0.35, "ambient": Color("9a7ad6"), "ambient_energy": 0.5, "glow": 2.0, "night": true},
 ]
 
+const NEXT_DOOR: Array[Vector2i] = [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]
+
 const MAX_DRAWINGS := 20
 # Zoom is the orthographic camera size: smaller is closer.
 const ZOOM_MIN := 3.0
@@ -243,6 +245,7 @@ func in_grid(cell: Vector2i) -> bool:
 
 ## Sets (or, with an empty entry, clears) one cell and updates what is on screen.
 func _set_cell(layer: String, cell: Vector2i, entry: Dictionary, animate := true) -> void:
+	var fence_changed: bool = "fence" in [entry.get("id"), placed[layer].get(cell, {}).get("id")]
 	if layer == "object":
 		wanderers.erase(cell)
 	if nodes[layer].has(cell):
@@ -262,7 +265,33 @@ func _set_cell(layer: String, cell: Vector2i, entry: Dictionary, animate := true
 			node.create_tween().tween_property(node, "scale", Vector3.ONE, 0.45) \
 				.set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
 		_apply_night_lights()
+	if fence_changed:
+		_join_fence(cell)
+		for step in NEXT_DOOR:
+			_join_fence(cell + step)
 	_lift_objects(cell)
+
+
+## Reshapes the fence on a cell to meet the fences next door. The shape always comes
+## from the neighbours, so it isn't saved. A fence on its own keeps its rotation.
+func _join_fence(cell: Vector2i) -> void:
+	if placed.object.get(cell, {}).get("id") != "fence":
+		return
+	var arms := fence_arms(cell)
+	var node: Node3D = nodes.object[cell]
+	node.rotation.y = 0.0
+	if arms.is_empty():
+		node.rotation.y = int(placed.object[cell].rot) * PI / 2.0
+		arms = [Vector2i.LEFT, Vector2i.RIGHT]
+	for part in node.get_children():
+		part.free()  # keep the node itself, so a pop-in that is still playing carries on
+	Items.build_fence(node, arms)
+
+
+## Which sides of a cell have a fence next door.
+func fence_arms(cell: Vector2i) -> Array[Vector2i]:
+	return NEXT_DOOR.filter(func(step: Vector2i) -> bool:
+		return placed.object.get(cell + step, {}).get("id") == "fence")
 
 
 ## Hopping, floating and wandering. Only the node moves: what is saved, and what
@@ -303,7 +332,7 @@ func _walk_to(walk: Dictionary, cell: Vector2i, node: Node3D) -> void:
 func wander_choices(home: Vector2i) -> Array[Vector2i]:
 	var taken: Array = wanderers.values().map(func(w: Dictionary) -> Vector2i: return w.at)
 	var free: Array[Vector2i] = []
-	for step: Vector2i in [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]:
+	for step in NEXT_DOOR:
 		var cell := home + step
 		if in_grid(cell) and not placed.object.has(cell) and not cell in taken:
 			free.append(cell)

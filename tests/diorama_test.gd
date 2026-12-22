@@ -44,6 +44,7 @@ func run() -> void:
 	await _check_drawing_names()
 	await _check_drawing_panel_looks()
 	await _check_remove_button()
+	await _check_fences_join()
 	print("FAILURES: %d" % failures)
 	quit(1 if failures else 0)
 
@@ -738,4 +739,51 @@ func _check_remove_button() -> void:
 	button.pressed.emit()
 	check(not game.erasing and not button.button_pressed, "pressing Remove again stops")
 	check(game.hud.message.text == "", "turning Remove off shows no message")
+	await close_game(game)
+
+
+## The sides of a fence's tile that its rails reach, read from the model itself.
+func rails(game: Node3D, cell: Vector2i) -> Array:
+	var node: Node3D = game.nodes.object[cell]
+	var found: Array = []
+	for step: Vector2i in [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]:
+		var edge: Vector3 = game.cell_position(cell) + Vector3(step.x * 0.49, 0.13, step.y * 0.49)
+		for part: MeshInstance3D in node.find_children("*", "MeshInstance3D", true, false):
+			if part.get_aabb().has_point(part.global_transform.affine_inverse() * edge):
+				found.append(step)
+				break
+	return found
+
+
+## Fences take their shape from the fences next door.
+func _check_fences_join() -> void:
+	var game := await open_game()
+	game.clear_all()
+	game.history.clear()
+	game.select("fence")
+	var corner := Vector2i(2, 2)
+	for cell: Vector2i in [corner, Vector2i(3, 2), Vector2i(4, 2), Vector2i(2, 3), Vector2i(2, 4)]:
+		game.place(cell)
+	game.select("cat")
+	game.place(Vector2i(1, 2))
+	await create_timer(0.6).timeout  # until the pieces have grown to full size
+	check(rails(game, corner) == [Vector2i.RIGHT, Vector2i.DOWN], "a corner has rails both ways and none to the cat, got %s" % [rails(game, corner)])
+	check(rails(game, Vector2i(3, 2)) == [Vector2i.LEFT, Vector2i.RIGHT], "a straight run goes straight through")
+	check(rails(game, Vector2i(2, 3)) == [Vector2i.UP, Vector2i.DOWN], "a run the other way needs no turning")
+	game.erase(Vector2i(3, 2))
+	check(rails(game, corner) == [Vector2i.DOWN], "removing a fence leaves a clean end")
+	check(rails(game, Vector2i(4, 2)) == [Vector2i.LEFT, Vector2i.RIGHT], "a fence left alone is a whole piece again")
+	game.undo()
+	check(rails(game, corner) == [Vector2i.RIGHT, Vector2i.DOWN], "undo joins them up again")
+	game.select("rock")
+	game.place(Vector2i(2, 3))
+	check(rails(game, corner) == [Vector2i.RIGHT], "putting something else in its place unjoins the neighbour")
+	game.select("fence")
+	game.rotate_item()
+	game.place(Vector2i(7, 7))
+	await create_timer(0.6).timeout
+	check(rails(game, Vector2i(7, 7)) == [Vector2i.UP, Vector2i.DOWN], "a single fence still follows Rotate")
+	await close_game(game)
+	game = await open_game(false)
+	check(rails(game, corner) == [Vector2i.RIGHT], "fences join after a reload")
 	await close_game(game)

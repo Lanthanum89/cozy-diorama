@@ -224,6 +224,24 @@ static func build(id: String) -> Node3D:
 	return n
 
 
+## A post in the middle of the tile, with a post and half a rail out towards each
+## direction in arms, so straight runs, corners and crossings all join up.
+static func build_fence(n: Node3D, arms: Array) -> void:
+	_fence_post(n, 0.0)
+	for arm: Vector2i in arms:
+		var side := Node3D.new()
+		side.rotation.y = -Vector2(arm).angle()
+		n.add_child(side)
+		_fence_post(side, 0.36)
+		for y: float in [0.13, 0.28]:
+			box(side, Vector3(0.5, 0.06, 0.05), Vector3(0.25, y, 0), CREAM.darkened(0.08))
+
+
+static func _fence_post(parent: Node3D, x: float) -> void:
+	box(parent, Vector3(0.12, 0.38, 0.09), Vector3(x, 0.19, 0), CREAM)
+	ball(parent, 0.065, Vector3(x, 0.39, 0), CREAM, Vector3(1, 1, 0.7))
+
+
 static func _build_shape(n: Node3D, id: String) -> void:
 	match id:
 		"tree", "blossom":
@@ -285,11 +303,7 @@ static func _build_shape(n: Node3D, id: String) -> void:
 			box(n, Vector3(0.15, 0.15, 0.03), Vector3(0.18, 0.31, 0.335), WHITE).material_override = glow_material()
 			box(n, Vector3(0.02, 0.2, 0.22), Vector3(0.38, 0.31, 0), WHITE).material_override = glow_material()
 		"fence":
-			for x: float in [-0.36, 0.0, 0.36]:
-				box(n, Vector3(0.12, 0.38, 0.09), Vector3(x, 0.19, 0), CREAM)
-				ball(n, 0.065, Vector3(x, 0.39, 0), CREAM, Vector3(1, 1, 0.7))
-			for y: float in [0.13, 0.28]:
-				box(n, Vector3(1.0, 0.06, 0.05), Vector3(0, y, 0), CREAM.darkened(0.08))
+			build_fence(n, [Vector2i.LEFT, Vector2i.RIGHT])
 		"bench":
 			for x: float in [-0.3, 0.3]:
 				box(n, Vector3(0.07, 0.22, 0.26), Vector3(x, 0.11, 0), WOOD_DARK)

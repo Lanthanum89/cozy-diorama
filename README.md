@@ -46,6 +46,8 @@ flatpak run org.godotengine.Godot --headless --path . --export-debug Android bui
 
 While drawing: arrows move, Space paints, Delete rubs out, , and . change colour, Z undoes, Enter saves, Esc closes.
 
+Fences join up with the fences next to them, so corners and crossings need no turning.
+
 Your island saves automatically.
 
 ## Draw your own
