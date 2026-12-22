@@ -224,6 +224,34 @@ static func build(id: String) -> Node3D:
 	return n
 
 
+## Slow round puffs that grow, drift and shrink away. They are solid rather than
+## see-through, so they get outlines and flat colours like everything else.
+static func _smoke(parent: Node3D, pos: Vector3) -> void:
+	var puffs := CPUParticles3D.new()
+	var mesh := SphereMesh.new()
+	mesh.radius = 0.09
+	mesh.height = 0.18
+	mesh.radial_segments = 10
+	mesh.rings = 5
+	puffs.mesh = mesh
+	puffs.material_override = material(WHITE)
+	puffs.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	puffs.position = pos
+	puffs.amount = 4
+	puffs.lifetime = 3.6
+	puffs.direction = Vector3(0.25, 1, 0)
+	puffs.spread = 8.0
+	puffs.gravity = Vector3(0.03, 0, 0)
+	puffs.initial_velocity_min = 0.17
+	puffs.initial_velocity_max = 0.22
+	var size := Curve.new()
+	size.add_point(Vector2(0.0, 0.3))
+	size.add_point(Vector2(0.45, 1.0))
+	size.add_point(Vector2(1.0, 0.0))
+	puffs.scale_amount_curve = size
+	parent.add_child(puffs)
+
+
 ## A post in the middle of the tile, with a post and half a rail out towards each
 ## direction in arms, so straight runs, corners and crossings all join up.
 static func build_fence(n: Node3D, arms: Array) -> void:
@@ -297,6 +325,7 @@ static func _build_shape(n: Node3D, id: String) -> void:
 			roof.size = Vector3(0.92, 0.45, 0.82)
 			_add(n, roof, Vector3(0, 0.775, 0), PINK_DARK)
 			box(n, Vector3(0.12, 0.3, 0.12), Vector3(0.22, 0.88, -0.15), WOOD_DARK)
+			_smoke(n, Vector3(0.22, 1.05, -0.15))
 			box(n, Vector3(0.18, 0.3, 0.03), Vector3(-0.14, 0.15, 0.33), WOOD)
 			ball(n, 0.02, Vector3(-0.09, 0.15, 0.355), YELLOW)
 			box(n, Vector3(0.2, 0.2, 0.02), Vector3(0.18, 0.31, 0.33), WOOD_DARK)

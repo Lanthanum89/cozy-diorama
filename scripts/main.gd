@@ -240,6 +240,7 @@ func _build_extras() -> void:
 	var m := StandardMaterial3D.new()
 	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.render_priority = -1  # under the preview of the item, not over it
 	cursor.material_override = m
 	cursor.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	cursor.visible = false
@@ -770,8 +771,10 @@ func _rebuild_ghost() -> void:
 		if child is MeshInstance3D:
 			var m: StandardMaterial3D = child.material_override.duplicate()
 			m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-			m.albedo_color.a = 0.55
+			m.albedo_color.a = 0.8
 			child.material_override = m
+		elif child is CPUParticles3D:
+			child.visible = false
 		elif child is Light3D:
 			child.remove_from_group("night_light")
 			child.visible = false

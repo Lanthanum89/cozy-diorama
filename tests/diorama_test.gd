@@ -47,6 +47,7 @@ func run() -> void:
 	await _check_fences_join()
 	await _check_brushes()
 	await _check_look()
+	await _check_playhead_timing()
 	print("FAILURES: %d" % failures)
 	quit(1 if failures else 0)
 
@@ -846,4 +847,37 @@ func _check_look() -> void:
 	for corner: Vector3 in [Vector3(-9, -2, -9), Vector3(9, 2, 9), Vector3(-9, 2, 9), Vector3(9, -2, -9)]:
 		var deep: float = -(game.camera.global_transform.affine_inverse() * corner).z
 		check(deep > game.camera.near and deep < game.camera.far, "the camera sees all of the island, even moved to its edge")
+	await close_game(game)
+
+
+## The playhead keeps time over many sweeps at an uneven frame rate, and a long pause
+## doesn't make it rattle through the columns it missed.
+func _check_playhead_timing() -> void:
+	var game := await open_game()
+	game.clear_all()
+	game.set_time(0)
+	game.set_music(true)
+	var music: Node3D = game.music
+	music.heard = true
+	music.set_process(false)
+	var random := RandomNumberGenerator.new()
+	random.seed = 5
+	var now := 0.0
+	var steps := 0
+	var latest := 0.0
+	var column: int = music.column
+	while steps < 10 * 9:
+		var delta := random.randf_range(0.008, 0.05)
+		now += delta
+		music._process(delta)
+		if music.column != column:
+			column = music.column
+			latest = maxf(latest, now - steps * music.STEP)
+			steps += 1
+	check(latest < 0.11, "ten sweeps stay within two frames of the beat, worst %.3f s" % latest)
+	music._process(20.0)
+	var after: int = music.column
+	for i in 5:
+		music._process(0.016)
+	check(music.column == after, "a long pause doesn't set off a burst of columns")
 	await close_game(game)
