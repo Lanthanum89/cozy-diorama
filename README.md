@@ -24,6 +24,18 @@ To rebuild the APK (needs Godot's Android export templates, Java 17 and the Andr
 flatpak run org.godotengine.Godot --headless --path . --export-debug Android build/cozy-diorama.apk
 ```
 
+## Web
+
+To build for the browser (needs Godot's Web export templates):
+
+```bash
+mkdir -p build/web
+flatpak run org.godotengine.Godot --headless --path . --export-release Web build/web/index.html
+python3 -m http.server --directory build/web
+```
+
+Then open http://localhost:8000. It has to be served like this: opening `index.html` as a file won't work. Photos arrive as downloads.
+
 ## Controls
 
 | Action | Mouse | Keyboard |
@@ -94,7 +106,7 @@ For example, a hopping snowman: `{"id": "snowman", "name": "Snowman", "layer": "
 flatpak run org.godotengine.Godot --headless --path . -s tests/diorama_test.gd
 ```
 
-It prints `FAILURES: 0` and exits with 0 when everything passes. It uses its own files in `user://test/`, never your island.
+It prints `FAILURES: 0` and exits with 0 when everything passes. It uses its own files in `user://test/`, never your island. GitHub runs it on every pull request (`.github/workflows/test.yml`).
 
 ## Files
 
