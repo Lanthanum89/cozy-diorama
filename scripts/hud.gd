@@ -3,6 +3,7 @@ extends CanvasLayer
 
 const Items = preload("res://scripts/items.gd")
 const DrawPanel = preload("res://scripts/draw_panel.gd")
+const Credits = preload("res://scripts/credits.gd")
 
 const PANEL := Color("fff0fa")
 const ACCENT := Color("ff9fd2")
@@ -24,6 +25,7 @@ var message: Label
 var message_box: PanelContainer
 var message_tween: Tween
 var draw_panel: ColorRect
+var credits: ColorRect
 var shelf: PanelContainer
 var grid: GridContainer
 var art_grid: GridContainer
@@ -48,12 +50,17 @@ func _ready() -> void:
 	draw_panel.saved.connect(game.save_drawing)
 	draw_panel.name_for_new = game.next_art_name
 	draw_panel.deleted.connect(game.delete_drawing)
+	credits = Credits.new()
+	root.add_child(credits)
 
 
 func _build_help(root: Control) -> void:
 	help = PanelContainer.new()
 	help.visible = false
 	root.add_child(help)
+	var column := VBoxContainer.new()
+	column.add_theme_constant_override("separation", 12)
+	help.add_child(column)
 	var label := Label.new()
 	label.text = "\n".join([
 		"Arrows   move the cursor",
@@ -72,7 +79,8 @@ func _build_help(root: Control) -> void:
 		"P        photo",
 		"H        close this list",
 	])
-	help.add_child(label)
+	column.add_child(label)
+	_button(column, "Credits", func() -> void: credits.open(), "Who made this, and the licences")
 	help.set_anchors_and_offsets_preset(Control.PRESET_CENTER_LEFT, Control.PRESET_MODE_MINSIZE, 14)
 	help.grow_vertical = Control.GROW_DIRECTION_BOTH
 
@@ -96,8 +104,9 @@ func toggle_help() -> void:
 	help.visible = not help.visible
 
 
-func drawing() -> bool:
-	return draw_panel != null and draw_panel.visible
+## Is a full-screen panel open, so that the island should ignore touches and keys?
+func covered() -> bool:
+	return (draw_panel != null and draw_panel.visible) or (credits != null and credits.visible)
 
 
 ## Square corners, a chunky border and a hard shadow, like an old desktop.
@@ -179,7 +188,7 @@ func _build_toolbar(root: Control) -> void:
 	music_button.toggle_mode = true
 	sound_button = _button(row, "Sound", func() -> void: game.toggle_sound(), "Sound on or off")
 	sound_button.toggle_mode = true
-	_button(row, "Keys", toggle_help, "Keyboard controls (H)")
+	_button(row, "Keys", toggle_help, "Keyboard controls and credits (H)")
 
 
 func _build_shelf(root: Control) -> void:

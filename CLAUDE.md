@@ -23,7 +23,7 @@ Not done yet. Check every item before the first upload.
 - To automate it, use itch.io's `butler` CLI from a GitHub Action, e.g. `butler push build/web lanthanum89/<game>:html5` and `butler push build/<game>.apk lanthanum89/<game>:android`. Keep the API key in a repository secret named `BUTLER_API_KEY`. Never put it in the workflow file.
 
 ### Credits
-- Distributing a build is distributing the code, so third-party licence notices go with it. Put them on the itch.io page as well as in the repo.
+- Distributing a build is distributing the code, so third-party licence notices go with it. They are in the game (**Keys**, **Credits**), read from Godot at run time. Copy the notice in `CREDITS.md` on to the itch.io page too.
 
 ### Cozy Diorama specifics
 - The project uses the Compatibility renderer everywhere, so the web, desktop and Android builds look the same. Tune the shaders, the palette and `TIMES` in it, never in Forward+. Things found out the hard way:
@@ -33,4 +33,4 @@ Not done yet. Check every item before the first upload.
   - 2D shaders can't read depth, so outlines are drawn by a 3D quad on the camera (`shaders/outline.gdshader`) before `shaders/pixelate.gdshader` runs.
 - All the sound is generated in code. Test it in the browser build early, with Thread Support off.
 - On the web, Photo (P) downloads the picture, because `user://` is hidden in the browser's storage. "My art" and the island still live there, so they go if the player clears their browser data.
-- Right-drag, Q / E and the keyboard shortcuts don't exist on a phone. The touch controls from the Android build need to work in the mobile browser too.
+- Right-drag, Q / E and the keyboard shortcuts don't exist on a phone. The touch controls work in Chromium emulating a tablet (tap, drag, pinch, two-finger slide, swipe, drawing, naming). On a phone they work too, but the layout is built for 1280 x 800, so the buttons shrink to about 17 px high on a phone held sideways. Treat phones as unsupported until there is a layout for them.

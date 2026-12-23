@@ -48,6 +48,7 @@ func run() -> void:
 	await _check_brushes()
 	await _check_look()
 	await _check_playhead_timing()
+	await _check_credits()
 	print("FAILURES: %d" % failures)
 	quit(1 if failures else 0)
 
@@ -880,4 +881,22 @@ func _check_playhead_timing() -> void:
 	for i in 5:
 		music._process(0.016)
 	check(music.column == after, "a long pause doesn't set off a burst of columns")
+	await close_game(game)
+
+
+## Every copy of the game has to carry the licence notices.
+func _check_credits() -> void:
+	var game := await open_game()
+	toolbar_button(game, "Credits").pressed.emit()
+	var credits: Control = game.hud.credits
+	check(credits.visible, "Credits opens from the Keys list")
+	var text: String = credits.words.get_parsed_text()
+	check(text.contains("Juan Linietsky") and text.contains("FreeType"), "the credits have Godot's notice and the parts inside it")
+	var before := island(game)
+	await key(KEY_SPACE, true)
+	await key(KEY_SPACE, false)
+	check(island(game) == before, "keys leave the island alone while the credits are open")
+	await key(KEY_ESCAPE, true)
+	await key(KEY_ESCAPE, false)
+	check(not credits.visible, "Escape closes the credits")
 	await close_game(game)
