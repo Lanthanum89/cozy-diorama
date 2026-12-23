@@ -45,6 +45,7 @@ func _ready() -> void:
 	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	m.albedo_color = Color(1, 0.92, 0.97, 0.3)
 	highlight.material_override = m
+	highlight.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	highlight.visible = false
 
 
@@ -62,7 +63,10 @@ func _process(delta: float) -> void:
 	if wait > 0.0:
 		return
 	var night: bool = game.TIMES[game.time_index].night
-	wait += NIGHT_STEP if night else STEP
+	# Carrying the remainder over keeps the beat steady at any frame rate. After a long
+	# pause, such as a hidden browser tab, start afresh rather than rattle off what was missed.
+	var step := NIGHT_STEP if night else STEP
+	wait = wait + step if wait > -step else step
 	column = (column + 1) % game.GRID
 	highlight.visible = true
 	highlight.position.x = column - game.HALF

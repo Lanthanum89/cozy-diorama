@@ -224,6 +224,52 @@ static func build(id: String) -> Node3D:
 	return n
 
 
+## Slow round puffs that grow, drift and shrink away. They are solid rather than
+## see-through, so they get outlines and flat colours like everything else.
+static func _smoke(parent: Node3D, pos: Vector3) -> void:
+	var puffs := CPUParticles3D.new()
+	var mesh := SphereMesh.new()
+	mesh.radius = 0.09
+	mesh.height = 0.18
+	mesh.radial_segments = 10
+	mesh.rings = 5
+	puffs.mesh = mesh
+	puffs.material_override = material(WHITE)
+	puffs.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	puffs.position = pos
+	puffs.amount = 4
+	puffs.lifetime = 3.6
+	puffs.direction = Vector3(0.25, 1, 0)
+	puffs.spread = 8.0
+	puffs.gravity = Vector3(0.03, 0, 0)
+	puffs.initial_velocity_min = 0.17
+	puffs.initial_velocity_max = 0.22
+	var size := Curve.new()
+	size.add_point(Vector2(0.0, 0.3))
+	size.add_point(Vector2(0.45, 1.0))
+	size.add_point(Vector2(1.0, 0.0))
+	puffs.scale_amount_curve = size
+	parent.add_child(puffs)
+
+
+## A post in the middle of the tile, with a post and half a rail out towards each
+## direction in arms, so straight runs, corners and crossings all join up.
+static func build_fence(n: Node3D, arms: Array) -> void:
+	_fence_post(n, 0.0)
+	for arm: Vector2i in arms:
+		var side := Node3D.new()
+		side.rotation.y = -Vector2(arm).angle()
+		n.add_child(side)
+		_fence_post(side, 0.36)
+		for y: float in [0.13, 0.28]:
+			box(side, Vector3(0.5, 0.06, 0.05), Vector3(0.25, y, 0), CREAM.darkened(0.08))
+
+
+static func _fence_post(parent: Node3D, x: float) -> void:
+	box(parent, Vector3(0.12, 0.38, 0.09), Vector3(x, 0.19, 0), CREAM)
+	ball(parent, 0.065, Vector3(x, 0.39, 0), CREAM, Vector3(1, 1, 0.7))
+
+
 static func _build_shape(n: Node3D, id: String) -> void:
 	match id:
 		"tree", "blossom":
@@ -279,17 +325,14 @@ static func _build_shape(n: Node3D, id: String) -> void:
 			roof.size = Vector3(0.92, 0.45, 0.82)
 			_add(n, roof, Vector3(0, 0.775, 0), PINK_DARK)
 			box(n, Vector3(0.12, 0.3, 0.12), Vector3(0.22, 0.88, -0.15), WOOD_DARK)
+			_smoke(n, Vector3(0.22, 1.05, -0.15))
 			box(n, Vector3(0.18, 0.3, 0.03), Vector3(-0.14, 0.15, 0.33), WOOD)
 			ball(n, 0.02, Vector3(-0.09, 0.15, 0.355), YELLOW)
 			box(n, Vector3(0.2, 0.2, 0.02), Vector3(0.18, 0.31, 0.33), WOOD_DARK)
 			box(n, Vector3(0.15, 0.15, 0.03), Vector3(0.18, 0.31, 0.335), WHITE).material_override = glow_material()
 			box(n, Vector3(0.02, 0.2, 0.22), Vector3(0.38, 0.31, 0), WHITE).material_override = glow_material()
 		"fence":
-			for x: float in [-0.36, 0.0, 0.36]:
-				box(n, Vector3(0.12, 0.38, 0.09), Vector3(x, 0.19, 0), CREAM)
-				ball(n, 0.065, Vector3(x, 0.39, 0), CREAM, Vector3(1, 1, 0.7))
-			for y: float in [0.13, 0.28]:
-				box(n, Vector3(1.0, 0.06, 0.05), Vector3(0, y, 0), CREAM.darkened(0.08))
+			build_fence(n, [Vector2i.LEFT, Vector2i.RIGHT])
 		"bench":
 			for x: float in [-0.3, 0.3]:
 				box(n, Vector3(0.07, 0.22, 0.26), Vector3(x, 0.11, 0), WOOD_DARK)
@@ -304,9 +347,10 @@ static func _build_shape(n: Node3D, id: String) -> void:
 			tube(n, 0.04, 0.17, 0.1, Vector3(0, 1.13, 0), INK.lightened(0.2))
 			var light := OmniLight3D.new()
 			light.position = Vector3(0, 0.95, 0.2)
-			light.light_color = Color("ffc873")
-			light.light_energy = 1.4
-			light.omni_range = 2.6
+			light.light_color = Color("ffb060")
+			light.light_energy = 0.9
+			light.omni_range = 3.0
+			light.omni_attenuation = 1.2
 			light.add_to_group("night_light")
 			light.visible = false
 			n.add_child(light)

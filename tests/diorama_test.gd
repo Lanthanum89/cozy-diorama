@@ -44,6 +44,10 @@ func run() -> void:
 	await _check_drawing_names()
 	await _check_drawing_panel_looks()
 	await _check_remove_button()
+	await _check_fences_join()
+	await _check_brushes()
+	await _check_look()
+	await _check_playhead_timing()
 	print("FAILURES: %d" % failures)
 	quit(1 if failures else 0)
 
@@ -738,4 +742,142 @@ func _check_remove_button() -> void:
 	button.pressed.emit()
 	check(not game.erasing and not button.button_pressed, "pressing Remove again stops")
 	check(game.hud.message.text == "", "turning Remove off shows no message")
+	await close_game(game)
+
+
+## The sides of a fence's tile that its rails reach, read from the model itself.
+func rails(game: Node3D, cell: Vector2i) -> Array:
+	var node: Node3D = game.nodes.object[cell]
+	var found: Array = []
+	for step: Vector2i in [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]:
+		var edge: Vector3 = game.cell_position(cell) + Vector3(step.x * 0.49, 0.13, step.y * 0.49)
+		for part: MeshInstance3D in node.find_children("*", "MeshInstance3D", true, false):
+			if part.get_aabb().has_point(part.global_transform.affine_inverse() * edge):
+				found.append(step)
+				break
+	return found
+
+
+## Fences take their shape from the fences next door.
+func _check_fences_join() -> void:
+	var game := await open_game()
+	game.clear_all()
+	game.history.clear()
+	game.select("fence")
+	var corner := Vector2i(2, 2)
+	for cell: Vector2i in [corner, Vector2i(3, 2), Vector2i(4, 2), Vector2i(2, 3), Vector2i(2, 4)]:
+		game.place(cell)
+	game.select("cat")
+	game.place(Vector2i(1, 2))
+	await create_timer(0.6).timeout  # until the pieces have grown to full size
+	check(rails(game, corner) == [Vector2i.RIGHT, Vector2i.DOWN], "a corner has rails both ways and none to the cat, got %s" % [rails(game, corner)])
+	check(rails(game, Vector2i(3, 2)) == [Vector2i.LEFT, Vector2i.RIGHT], "a straight run goes straight through")
+	check(rails(game, Vector2i(2, 3)) == [Vector2i.UP, Vector2i.DOWN], "a run the other way needs no turning")
+	game.erase(Vector2i(3, 2))
+	check(rails(game, corner) == [Vector2i.DOWN], "removing a fence leaves a clean end")
+	check(rails(game, Vector2i(4, 2)) == [Vector2i.LEFT, Vector2i.RIGHT], "a fence left alone is a whole piece again")
+	game.undo()
+	check(rails(game, corner) == [Vector2i.RIGHT, Vector2i.DOWN], "undo joins them up again")
+	game.select("rock")
+	game.place(Vector2i(2, 3))
+	check(rails(game, corner) == [Vector2i.RIGHT], "putting something else in its place unjoins the neighbour")
+	game.select("fence")
+	game.rotate_item()
+	game.place(Vector2i(7, 7))
+	await create_timer(0.6).timeout
+	check(rails(game, Vector2i(7, 7)) == [Vector2i.UP, Vector2i.DOWN], "a single fence still follows Rotate")
+	await close_game(game)
+	game = await open_game(false)
+	check(rails(game, corner) == [Vector2i.RIGHT], "fences join after a reload")
+	await close_game(game)
+
+
+## The paints and the rubber share a brush size, and the whole panel fits the screen.
+func _check_brushes() -> void:
+	var game := await open_game()
+	var panel: Control = game.hud.draw_panel
+	panel.open("", [], {})
+	var dab := func(at: Vector2i, wide: int, hex: String) -> int:
+		panel.brush_buttons[wide].pressed.emit()
+		panel.colour = hex
+		panel.last = Vector2i(-1, -1)
+		panel._paint((Vector2(at) + Vector2(0.5, 0.5)) * panel.CELL)
+		return panel.pixels.filter(func(h: String) -> bool: return h != "").size()
+	check(panel.brush == 3 and panel.brush_buttons[3].button_pressed, "the brush starts out medium")
+	check(dab.call(Vector2i(10, 10), 3, "ff6f91") == 9, "the medium brush paints 3 x 3")
+	check(dab.call(Vector2i(10, 10), 1, "") == 8, "the fine rubber takes one pixel")
+	check(dab.call(Vector2i(10, 10), 3, "") == 0, "the medium rubber takes 3 x 3")
+	check(dab.call(Vector2i(20, 20), 5, "ff6f91") == 21, "the wide brush is 5 across with rounded corners")
+	panel._fill([])
+	check(dab.call(Vector2i(0, 31), 3, "ff6f91") == 4, "a brush over the edge paints only what is on the canvas")
+	panel.open("", [], {})
+	await key(KEY_B, true)
+	await key(KEY_B, false)
+	check(panel.brush == 5 and panel.brush_buttons[5].button_pressed and not panel.brush_buttons[3].button_pressed, "B moves on to the next size")
+	await frames(2)
+	game.save_drawing("", blank_drawing())
+	game.open_drawing()
+	panel.delete_button.text = "Sure?"
+	panel.refuse("Art shelf full (20). Delete one first")
+	await frames(3)
+	var used: Vector2 = panel.find_children("*", "PanelContainer", true, false)[0].size
+	check(used.x <= 1280.0 and used.y <= 800.0, "the panel fits a 1280 x 800 screen, got %s" % used)
+	panel.visible = false
+	await close_game(game)
+
+
+## The parts of the pixel look and the lighting that can be checked without a screen.
+func _check_look() -> void:
+	check(ProjectSettings.get_setting("rendering/renderer/rendering_method") == "gl_compatibility", "the web needs the Compatibility renderer")
+	var game := await open_game()
+	var filters: Array = game.find_children("*", "ColorRect", true, false).filter(func(r: ColorRect) -> bool: return r.material is ShaderMaterial)
+	var pixelate: ShaderMaterial = filters[0].material
+	var outline: ShaderMaterial = game.camera.get_child(0).material_override
+	check(pixelate.get_shader_parameter("block") == outline.get_shader_parameter("block"), "outlines line up with the art pixels")
+	var colours: Image = pixelate.get_shader_parameter("palette").get_image()
+	var lut: Image = pixelate.get_shader_parameter("palette_lut").get_image()
+	check(colours.get_width() <= 32 and lut.get_size() == Vector2i(1024, 32), "the palette and its lookup are the size the shader expects")
+	var inside := true
+	for y in 32:
+		for x in 1024:
+			var found := lut.get_pixel(x, y)
+			inside = inside and found.r8 < colours.get_width() and found.g8 < colours.get_width()
+	check(inside, "the lookup only points at colours in the palette")
+	check(game.sun.shadow_enabled and game.camera.far < 100.0, "the camera's range is short enough for sharp shadows")
+	for corner: Vector3 in [Vector3(-9, -2, -9), Vector3(9, 2, 9), Vector3(-9, 2, 9), Vector3(9, -2, -9)]:
+		var deep: float = -(game.camera.global_transform.affine_inverse() * corner).z
+		check(deep > game.camera.near and deep < game.camera.far, "the camera sees all of the island, even moved to its edge")
+	await close_game(game)
+
+
+## The playhead keeps time over many sweeps at an uneven frame rate, and a long pause
+## doesn't make it rattle through the columns it missed.
+func _check_playhead_timing() -> void:
+	var game := await open_game()
+	game.clear_all()
+	game.set_time(0)
+	game.set_music(true)
+	var music: Node3D = game.music
+	music.heard = true
+	music.set_process(false)
+	var random := RandomNumberGenerator.new()
+	random.seed = 5
+	var now := 0.0
+	var steps := 0
+	var latest := 0.0
+	var column: int = music.column
+	while steps < 10 * 9:
+		var delta := random.randf_range(0.008, 0.05)
+		now += delta
+		music._process(delta)
+		if music.column != column:
+			column = music.column
+			latest = maxf(latest, now - steps * music.STEP)
+			steps += 1
+	check(latest < 0.11, "ten sweeps stay within two frames of the beat, worst %.3f s" % latest)
+	music._process(20.0)
+	var after: int = music.column
+	for i in 5:
+		music._process(0.016)
+	check(music.column == after, "a long pause doesn't set off a burst of columns")
 	await close_game(game)

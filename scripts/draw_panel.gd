@@ -8,7 +8,10 @@ const Items = preload("res://scripts/items.gd")
 
 const SIZE := 32
 const NAME_MAX := 16  # fits under a shelf thumbnail
-const CELL := 12
+const CELL := 22  # as big as fits the 800 high screen, so a finger can hit a pixel
+const BRUSHES := {"Fine": 1, "Medium": 3, "Wide": 5}  # button label -> pixels across
+const PAPER := Color("eadcf6")  # plain, so the shape stands out as it takes form
+const PAPER_CHECK := Color("dfcbf0")
 const CHIP := Color("e9dcff")  # behaviour and instrument choices: soft lilac
 const CHIP_ON := Color("bfa2ff")
 const SAVE := Color("ff6f91")  # the main button: filled pink
@@ -20,6 +23,9 @@ const COLOURS := ["3d2352", "fffdf8", "ff6f91", "ffa6d5", "f56cb4", "bfa2ff",
 var editing := ""  # id of the drawing being changed, or empty for a new one
 var pixels: Array = []  # SIZE * SIZE hex colours, "" where empty
 var colour: String = COLOURS[0]
+var brush := 3  # pixels across, for the paints and the rubber
+var brush_buttons := {}  # pixels across -> its button
+var checks_button: Button
 var canvas: Control
 var delete_button: Button
 var save_button: Button
@@ -45,21 +51,29 @@ func _ready() -> void:
 	add_child(centre)
 	var panel := PanelContainer.new()
 	centre.add_child(panel)
+	# The canvas on the left, everything that changes it within reach on the right.
+	var middle := HBoxContainer.new()
+	middle.add_theme_constant_override("separation", 18)
+	panel.add_child(middle)
+
+	canvas = Control.new()
+	canvas.custom_minimum_size = Vector2(SIZE, SIZE) * CELL
+	canvas.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	canvas.draw.connect(_draw_canvas)
+	canvas.gui_input.connect(_canvas_input)
+	middle.add_child(canvas)
+
 	var column := VBoxContainer.new()
-	column.add_theme_constant_override("separation", 12)
-	panel.add_child(column)
+	column.custom_minimum_size.x = 470
+	column.add_theme_constant_override("separation", 14)
+	middle.add_child(column)
 
 	heading = Label.new()
 	heading.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	column.add_child(heading)
 
-	var naming := HBoxContainer.new()
-	naming.alignment = BoxContainer.ALIGNMENT_CENTER
-	naming.add_theme_constant_override("separation", 10)
-	column.add_child(naming)
-	var name_label := Label.new()
-	name_label.text = "Name:"
-	naming.add_child(name_label)
+	var naming := _row(column)
+	_row_label(naming, "Name:")
 	name_box = LineEdit.new()
 	name_box.max_length = NAME_MAX
 	name_box.custom_minimum_size.x = 260
@@ -67,31 +81,25 @@ func _ready() -> void:
 	name_box.text_submitted.connect(func(_text: String) -> void: name_box.release_focus())
 	naming.add_child(name_box)
 
-	var middle := HBoxContainer.new()
-	middle.add_theme_constant_override("separation", 16)
-	column.add_child(middle)
-
-	canvas = Control.new()
-	canvas.custom_minimum_size = Vector2(SIZE, SIZE) * CELL
-	canvas.draw.connect(_draw_canvas)
-	canvas.gui_input.connect(_canvas_input)
-	middle.add_child(canvas)
-
 	var paints := GridContainer.new()
-	paints.columns = 2
+	paints.columns = 7
 	paints.add_theme_constant_override("h_separation", 8)
 	paints.add_theme_constant_override("v_separation", 8)
-	middle.add_child(paints)
+	paints.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	column.add_child(paints)
+
+	var tools := _row(column)
 	var group := ButtonGroup.new()
 	for hex: String in COLOURS + [""]:
 		var b := Button.new()
-		b.custom_minimum_size = Vector2(44, 44)
+		b.custom_minimum_size = Vector2(54, 54)
 		b.toggle_mode = true
 		b.button_group = group
 		b.focus_mode = Control.FOCUS_NONE
 		if hex.is_empty():
-			b.text = "X"
-			b.tooltip_text = "Rubber"
+			b.text = "Rubber"
+			_make_chip(b)
+			tools.add_child(b)
 		else:
 			for state: String in ["normal", "hover", "pressed", "hover_pressed"]:
 				var box := StyleBoxFlat.new()
@@ -102,15 +110,31 @@ func _ready() -> void:
 				if state.ends_with("pressed") and hex == "fffdf8":
 					box.border_color = Color("f56cb4")
 				b.add_theme_stylebox_override(state, box)
+			paints.add_child(b)
 		b.button_pressed = hex == colour
 		b.pressed.connect(func() -> void: colour = hex)
-		paints.add_child(b)
 		paint_buttons.append(b)
+	var undo_button := _button(tools, "Undo", undo)
+	undo_button.custom_minimum_size = Vector2(90, 54)
+	checks_button = _button(tools, "Checks", func() -> void: canvas.queue_redraw())
+	checks_button.custom_minimum_size.y = 54
+	checks_button.toggle_mode = true
+	_make_chip(checks_button)
 
-	var lively := HBoxContainer.new()
-	lively.alignment = BoxContainer.ALIGNMENT_CENTER
-	lively.add_theme_constant_override("separation", 10)
-	column.add_child(lively)
+	var sizes := _row(column)
+	_row_label(sizes, "Size:")
+	var size_group := ButtonGroup.new()
+	for size_name: String in BRUSHES:
+		var wide: int = BRUSHES[size_name]
+		var choice := _button(sizes, size_name, func() -> void: _set_brush(wide))
+		choice.custom_minimum_size = Vector2(90, 54)
+		choice.toggle_mode = true
+		choice.button_group = size_group
+		_make_chip(choice)
+		brush_buttons[wide] = choice
+	_set_brush(brush)
+
+	var lively := _row(column)
 	_row_label(lively, "It can:")
 	for what: String in Items.BEHAVIOURS:
 		var toggle := _button(lively, Items.BEHAVIOURS[what], func() -> void: pass)
@@ -118,10 +142,7 @@ func _ready() -> void:
 		_make_chip(toggle)
 		behaviour_buttons[what] = toggle
 
-	var tune := HBoxContainer.new()
-	tune.alignment = BoxContainer.ALIGNMENT_CENTER
-	tune.add_theme_constant_override("separation", 10)
-	column.add_child(tune)
+	var tune := _row(column)
 	_row_label(tune, "Music:")
 	var sound_group := ButtonGroup.new()
 	for kind: String in Items.SOUNDS:
@@ -132,26 +153,31 @@ func _ready() -> void:
 		sound_buttons[kind] = choice
 
 	var gap := Control.new()  # sets the actions apart from the choices
-	gap.custom_minimum_size.y = 6
+	gap.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	column.add_child(gap)
 
-	var row := HBoxContainer.new()
-	row.alignment = BoxContainer.ALIGNMENT_CENTER
-	row.add_theme_constant_override("separation", 10)
-	column.add_child(row)
+	var row := _row(column)
 	save_button = _button(row, "Save", _save)
+	save_button.custom_minimum_size = Vector2(120, 54)
 	for state: String in ["normal", "hover", "pressed", "hover_pressed"]:
 		save_button.add_theme_stylebox_override(state, _box(SAVE.lightened(0.15) if state == "hover" else SAVE, SAVE_EDGE, 3, 3))
 	for state: String in ["font_color", "font_hover_color", "font_pressed_color", "font_hover_pressed_color"]:
 		save_button.add_theme_color_override(state, Color.WHITE)
 	_button(row, "New", func() -> void: open("", [], {}))
-	_button(row, "Undo", undo)
 	_button(row, "Wipe", func() -> void:
 		_snapshot()
 		_fill([])
 		_drop_if_unchanged())
 	delete_button = _button(row, "Delete", _delete)
 	_button(row, "Close", func() -> void: visible = false)
+
+
+func _row(parent: Control) -> HBoxContainer:
+	var row := HBoxContainer.new()
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.add_theme_constant_override("separation", 7)
+	parent.add_child(row)
+	return row
 
 
 ## A choice rather than an action: a soft lilac chip, darker when picked.
@@ -216,16 +242,21 @@ func _fill(drawing: Array) -> void:
 
 
 func _draw_canvas() -> void:
+	canvas.draw_rect(Rect2(Vector2.ZERO, Vector2(SIZE, SIZE) * CELL), PAPER)
 	for y in SIZE:
 		for x in SIZE:
 			var hex: String = pixels[y * SIZE + x]
-			var shade := Color("f3e3fb") if (x + y) % 2 == 0 else Color("e8d2f5")
-			canvas.draw_rect(Rect2(x * CELL, y * CELL, CELL, CELL), shade if hex.is_empty() else Color(hex))
+			if not hex.is_empty():
+				canvas.draw_rect(Rect2(x * CELL, y * CELL, CELL, CELL), Color(hex))
+			elif checks_button.button_pressed and (x + y) % 2 == 0:
+				canvas.draw_rect(Rect2(x * CELL, y * CELL, CELL, CELL), PAPER_CHECK)
 	if keys:
-		canvas.draw_rect(Rect2(Vector2(cursor) * CELL, Vector2(CELL, CELL)), Color("3d2352"), false, 3.0)
+		var corner := cursor - Vector2i.ONE * (brush / 2)
+		canvas.draw_rect(Rect2(Vector2(corner) * CELL, Vector2.ONE * brush * CELL), Color("3d2352"), false, 3.0)
 
 
-## Arrows move, Space paints, Delete rubs out, comma and full stop change colour.
+## Arrows move, Space paints, Delete rubs out, comma and full stop change colour,
+## B changes the brush size.
 func _unhandled_key_input(event: InputEvent) -> void:
 	if not visible:
 		return
@@ -242,6 +273,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		KEY_SPACE: _key_dab(event, colour)
 		KEY_DELETE, KEY_BACKSPACE: _key_dab(event, "")
 		KEY_Z: undo()
+		KEY_B: _next_brush()
 		KEY_COMMA: _pick(-1)
 		KEY_PERIOD: _pick(1)
 		KEY_ENTER, KEY_KP_ENTER: _save()
@@ -287,8 +319,30 @@ func undo() -> void:
 
 func _dab(hex: String) -> void:
 	keys = true
-	pixels[cursor.y * SIZE + cursor.x] = hex
+	_stamp(cursor, hex)
 	canvas.queue_redraw()
+
+
+## Paints (or with "", rubs out) one brush-sized block, minus the corners when wide
+## so that thick strokes come out rounded.
+func _stamp(at: Vector2i, hex: String) -> void:
+	var reach := brush / 2
+	for y in range(maxi(0, at.y - reach), mini(SIZE, at.y + reach + 1)):
+		for x in range(maxi(0, at.x - reach), mini(SIZE, at.x + reach + 1)):
+			if reach < 2 or absi(x - at.x) + absi(y - at.y) < reach * 2:
+				pixels[y * SIZE + x] = hex
+
+
+func _set_brush(wide: int) -> void:
+	brush = wide
+	brush_buttons[wide].set_pressed_no_signal(true)
+	canvas.queue_redraw()
+
+
+func _next_brush() -> void:
+	var all: Array = BRUSHES.values()
+	brush_buttons[brush].set_pressed_no_signal(false)
+	_set_brush(all[(all.find(brush) + 1) % all.size()])
 
 
 func _pick(step: int) -> void:
@@ -317,9 +371,7 @@ func _paint(at: Vector2) -> void:
 	var from := cell if last.x < 0 else last
 	var steps := maxi(1, maxi(absi(cell.x - from.x), absi(cell.y - from.y)))
 	for i in steps + 1:
-		var p := Vector2i(Vector2(from).lerp(Vector2(cell), float(i) / steps).round())
-		if p.x >= 0 and p.x < SIZE and p.y >= 0 and p.y < SIZE:
-			pixels[p.y * SIZE + p.x] = colour
+		_stamp(Vector2i(Vector2(from).lerp(Vector2(cell), float(i) / steps).round()), colour)
 	last = cell
 	canvas.queue_redraw()
 
@@ -352,7 +404,7 @@ func refuse(reason: String) -> void:
 
 func _delete() -> void:
 	if delete_button.text == "Delete":
-		delete_button.text = "Really delete?"
+		delete_button.text = "Sure?"
 		return
 	visible = false
 	deleted.emit(editing)
