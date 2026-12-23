@@ -113,6 +113,7 @@ It prints `FAILURES: 0` and exits with 0 when everything passes. It uses its own
 - `scripts/items.gd`: what each decoration looks like
 - `scripts/main.gd`: the island, placing, saving, camera, time of day
 - `scripts/hud.gd`: buttons and menus
+- `scripts/credits.gd`: the credits and licence notices
 - `scripts/sparkles.gd`: stars and hearts in the sky
 - `scripts/music.gd`: the island's tune and its instruments
 - `shaders/pixelate.gdshader`: the pixel-art look (change `outline`, `edge_at` and `ink`)
@@ -122,4 +123,4 @@ It prints `FAILURES: 0` and exits with 0 when everything passes. It uses its own
 
 ## Licence
 
-MIT, see `LICENSE`.
+MIT, see `LICENSE`. Godot's notice is in `CREDITS.md`, and in the game under **Keys**, **Credits**.

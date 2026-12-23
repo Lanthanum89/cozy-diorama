@@ -837,7 +837,7 @@ func _keep_focus_on_island() -> void:
 func _input(event: InputEvent) -> void:
 	if event is InputEventMouseButton or event is InputEventScreenTouch or event is InputEventKey:
 		music.heard = true  # a browser lets sound play once the player has touched the page
-	if hud.drawing():
+	if hud.covered():
 		fingers.clear()
 		return
 	if event is InputEventScreenTouch:
@@ -880,7 +880,7 @@ func _finger_line() -> Vector2:
 
 
 func _unhandled_input(event: InputEvent) -> void:
-	if hud.drawing():
+	if hud.covered():
 		return
 	if event is InputEventMouseButton:
 		match event.button_index:
