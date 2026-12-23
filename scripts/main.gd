@@ -666,8 +666,15 @@ func take_photo() -> void:
 	music.highlight.visible = playhead_shown
 	set_process(true)
 
-	var folder := OS.get_system_dir(OS.SYSTEM_DIR_PICTURES)
 	var file_name := "diorama_%s.png" % Time.get_datetime_string_from_system().replace(":", "-")
+	if OS.has_feature("web"):
+		# Files the game saves are hidden inside the browser, so hand this one over.
+		JavaScriptBridge.download_buffer(image.save_png_to_buffer(), file_name, "image/png")
+		_play_pop(1.5)
+		hud.toast("Snap! Check your downloads")
+		return
+
+	var folder := OS.get_system_dir(OS.SYSTEM_DIR_PICTURES)
 	var path := folder.path_join(file_name)
 	if folder.is_empty() or image.save_png(path) != OK:
 		path = ProjectSettings.globalize_path("user://" + file_name)
