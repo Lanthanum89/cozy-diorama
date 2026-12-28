@@ -18,19 +18,27 @@ Open Godot, choose **Import**, pick `project.godot` in this folder, then press *
 
 Tap to place, drag to paint, pinch to zoom towards your fingers, and slide two fingers to move the view once zoomed in. Swipe the sky or twist two fingers to turn. Use the Remove and Turn buttons in place of right-click and Q / E.
 
-To rebuild the APK (needs Godot's Android export templates, Java 17 and the Android SDK):
+To rebuild the APK, use the Godot 4.7.2 editor, not a newer one: the editor and the export templates have to be the same version. It also needs the 4.7.2 Android export templates, Java 17, the Android SDK, and a release keystore set in the Android export preset.
 
 ```bash
-flatpak run org.godotengine.Godot --headless --path . --export-debug Android build/cozy-diorama.apk
+~/Godot/4.7.2/Godot_v4.7.2-stable_linux.x86_64 --headless --path . --export-release Android build/cozy-diorama.apk
+```
+
+If the templates and editor settings were installed by the Godot Flatpak, point the editor at them first:
+
+```bash
+F=~/.var/app/org.godotengine.Godot
+XDG_DATA_HOME=$F/data XDG_CONFIG_HOME=$F/config XDG_CACHE_HOME=$F/cache \
+  ~/Godot/4.7.2/Godot_v4.7.2-stable_linux.x86_64 --headless --path . --export-release Android build/cozy-diorama.apk
 ```
 
 ## Web
 
-To build for the browser (needs Godot's Web export templates):
+To build for the browser, with the same Godot 4.7.2 editor and its Web export templates:
 
 ```bash
 mkdir -p build/web
-flatpak run org.godotengine.Godot --headless --path . --export-release Web build/web/index.html
+~/Godot/4.7.2/Godot_v4.7.2-stable_linux.x86_64 --headless --path . --export-release Web build/web/index.html
 python3 -m http.server --directory build/web
 ```
 
@@ -103,10 +111,10 @@ For example, a hopping snowman: `{"id": "snowman", "name": "Snowman", "layer": "
 ## Test
 
 ```bash
-flatpak run org.godotengine.Godot --headless --path . -s tests/diorama_test.gd
+~/Godot/4.7.2/Godot_v4.7.2-stable_linux.x86_64 --headless --path . -s tests/diorama_test.gd
 ```
 
-It prints `FAILURES: 0` and exits with 0 when everything passes. It uses its own files in `user://test/`, never your island. GitHub runs it on every pull request (`.github/workflows/test.yml`).
+It prints `FAILURES: 0` and exits with 0 when everything passes. It uses its own files in `user://test/`, never your island. GitHub runs it with the same Godot 4.7.2 on every pull request (`.github/workflows/test.yml`).
 
 ## Files
 
